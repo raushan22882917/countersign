@@ -27,6 +27,9 @@ type Config struct {
 	Approver   core.Site             `json:"approver"`
 	Rules      map[string]core.Rule  `json:"rules"` // by operation type; an operation without a rule never runs
 	Accounts   map[string]AccountCfg `json:"accounts"`
+	SlackFile  string                `json:"slack_file,omitempty"` // holds a Slack webhook address
+	Health     bool                  `json:"health,omitempty"`     // tell the dashboard if this computer is protected
+	Gate       *GateCfg              `json:"gate,omitempty"`       // lets bots use a key without having it
 }
 
 type AccountCfg struct {
@@ -59,6 +62,24 @@ func loadConfig(path string) (Config, error) {
 		}
 		if r.MinApprovals < 1 || len(r.Groups) == 0 {
 			return c, fmt.Errorf("rules: %s needs min_approvals of at least 1 and a group", t)
+		}
+	}
+	if err := c.Gate.check(); err != nil {
+		return c, err
+	}
+	// The copy on Worlo's own server only practises. Keys belong on the user's
+	// computer, so here an account with a key stops the program from starting.
+	if os.Getenv("PRACTICE_ONLY") != "" {
+		for name, a := range c.Accounts {
+			if a.Provider != "sandbox" || a.TokenFile != "" || a.CredentialsFile != "" {
+				return c, fmt.Errorf("%s is refused: this server never holds keys. Connect it from your own computer", name)
+			}
+		}
+		if c.Gate != nil {
+			return c, errors.New("a key gate is refused: this server never holds keys")
+		}
+		if c.SlackFile != "" {
+			return c, errors.New("a Slack address is refused: this server never holds keys")
 		}
 	}
 	return c, nil

@@ -18,6 +18,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"countersign/packages/pages"
+
 	"countersign/packages/core"
 )
 
@@ -59,6 +61,9 @@ func run() error {
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]
 	}
+	if cmd == "health" {
+		return pages.Healthy("http://127.0.0.1:8080/healthz")
+	}
 	var cfg Config
 	var err error
 	if cfg.Dashboard, err = site(env("DASHBOARD_ORIGIN", "http://localhost:8080")); err != nil {
@@ -70,7 +75,7 @@ func run() error {
 	if cfg.Approver.Origin == cfg.Dashboard.Origin {
 		return fmt.Errorf("the dashboard and the approval page need different addresses")
 	}
-	cfg.StaticDir, cfg.SlackWebhook = os.Getenv("STATIC_DIR"), os.Getenv("SLACK_WEBHOOK_URL")
+	cfg.StaticDir = os.Getenv("STATIC_DIR")
 	cfg.DecisionWindow, cfg.ExecutionWindow = seconds("DECISION_WINDOW", "5m"), seconds("EXECUTION_WINDOW", "5m")
 	policy, err := LoadPolicy(env("POLICY_FILE", "policies/default.cedar"))
 	if err != nil {

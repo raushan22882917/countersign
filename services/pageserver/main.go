@@ -13,6 +13,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "health" {
+		if err := pages.Healthy("http://127.0.0.1:8081/healthz"); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	control := os.Getenv("CONTROL_ORIGIN")
 	mux := http.NewServeMux()
 	files, err := pages.Handler(os.Getenv("STATIC_DIR"), control)

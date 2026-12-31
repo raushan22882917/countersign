@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -78,19 +77,21 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, key, q string, arg
 	return send(w, 200, M{key: out})
 }
 
+const principalView = `SELECT p.id, p.kind, p.name, p.email, p.groups, p.is_admin, p.disabled, p.owner_id, o.name AS owner, p.created_at, CASE WHEN p.paused_until>now() THEN p.paused_until END AS paused_until, p.frozen_at, p.limits, p.renew_key IS NOT NULL AS renews,
+			(SELECT count(*) FROM authenticators a WHERE a.principal_id=p.id AND site='dashboard' AND revoked_at IS NULL) AS signin_keys,
+			(SELECT count(*) FROM authenticators a WHERE a.principal_id=p.id AND site='approver' AND revoked_at IS NULL) AS approval_keys,
+			EXISTS(SELECT 1 FROM lockdowns l WHERE l.principal_id=p.id AND l.lifted_at IS NULL) AS locked
+			FROM principals p LEFT JOIN principals o ON o.id=p.owner_id`
+
 func (s *Server) adminRoutes(h func(string, func(http.ResponseWriter, *http.Request) error)) {
 	h("GET /v1/principals", func(w http.ResponseWriter, r *http.Request) error {
 		if _, err := s.admin(r); err != nil {
 			return err
 		}
-		return s.list(w, r, "principals", `SELECT p.id, p.kind, p.name, p.email, p.groups, p.is_admin, p.disabled, p.owner_id, o.name AS owner, p.created_at,
-			(SELECT count(*) FROM authenticators a WHERE a.principal_id=p.id AND site='dashboard' AND revoked_at IS NULL) AS signin_keys,
-			(SELECT count(*) FROM authenticators a WHERE a.principal_id=p.id AND site='approver' AND revoked_at IS NULL) AS approval_keys,
-			EXISTS(SELECT 1 FROM lockdowns l WHERE l.principal_id=p.id AND l.lifted_at IS NULL) AS locked
-			FROM principals p LEFT JOIN principals o ON o.id=p.owner_id ORDER BY p.kind DESC, p.created_at`)
+		return s.list(w, r, "principals", principalView+` ORDER BY p.kind DESC, p.created_at`)
 	})
 	h("POST /v1/people", func(w http.ResponseWriter, r *http.Request) error {
-		c, err := s.admin(r)
+		c, err := s.freshAdmin(r)
 		if err != nil {
 			return err
 		}
@@ -110,7 +111,7 @@ func (s *Server) adminRoutes(h func(string, func(http.ResponseWriter, *http.Requ
 		return send(w, 201, M{"id": id, "link": link})
 	})
 	h("POST /v1/agents", func(w http.ResponseWriter, r *http.Request) error {
-		c, err := s.admin(r)
+		c, err := s.freshAdmin(r)
 		if err != nil {
 			return err
 		}
@@ -129,7 +130,7 @@ func (s *Server) adminRoutes(h func(string, func(http.ResponseWriter, *http.Requ
 	})
 	// Turns off sign-in, tokens and new decisions for someone who left.
 	h("POST /v1/principals/{id}/disable", func(w http.ResponseWriter, r *http.Request) error {
-		c, err := s.admin(r)
+		c, err := s.freshAdmin(r)
 		if err != nil {
 			return err
 		}
@@ -180,7 +181,7 @@ func (s *Server) adminRoutes(h func(string, func(http.ResponseWriter, *http.Requ
 			if err := tx.QueryRow(ctx, `SELECT id FROM principals WHERE id=$1`, r.PathValue("id")).Scan(&id); err != nil {
 				return err
 			}
-			return s.lockdown(ctx, tx, id, c.ID, in.Reason)
+			return s.lockdown(ctx, tx, id, c.ID, in.Reason, "")
 		}); err != nil {
 			return err
 		}
@@ -196,7 +197,7 @@ func (s *Server) adminRoutes(h func(string, func(http.ResponseWriter, *http.Requ
 			FROM lockdowns l JOIN principals p ON p.id=l.principal_id JOIN principals b ON b.id=l.started_by ORDER BY l.started_at DESC LIMIT 100`)
 	})
 	h("POST /v1/lockdowns/{id}/lift", func(w http.ResponseWriter, r *http.Request) error {
-		c, err := s.admin(r)
+		c, err := s.freshAdmin(r)
 		if err != nil {
 			return err
 		}
@@ -226,22 +227,6 @@ func (s *Server) adminRoutes(h func(string, func(http.ResponseWriter, *http.Requ
 			return err
 		}
 		return send(w, 200, M{"signatures": n, "lifted": n >= 2})
-	})
-	h("GET /v1/policy", func(w http.ResponseWriter, r *http.Request) error {
-		if _, err := s.admin(r); err != nil {
-			return err
-		}
-		return send(w, 200, M{"version": s.policy.Version, "text": s.policy.Text})
-	})
-	h("GET /v1/evidence", func(w http.ResponseWriter, r *http.Request) error {
-		if _, err := s.admin(r); err != nil {
-			return err
-		}
-		if r.URL.Query().Get("all") != "" {
-			w.Header().Set("Content-Disposition", `attachment; filename="evidence-`+time.Now().UTC().Format("2006-01-02")+`.json"`)
-			return s.list(w, r, "evidence", `SELECT * FROM evidence_log ORDER BY seq`)
-		}
-		return s.list(w, r, "evidence", `SELECT * FROM evidence_log ORDER BY seq DESC LIMIT 100`)
 	})
 	h("GET /v1/evidence/verify", func(w http.ResponseWriter, r *http.Request) error {
 		if _, err := s.admin(r); err != nil {

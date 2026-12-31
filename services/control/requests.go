@@ -23,7 +23,8 @@ import (
 
 const requestView = `SELECT r.id, r.type, r.account, r.parameters, r.justification, r.state, r.detail, r.envelope, r.digest, r.rule, r.policy_version,
 	r.decide_by, r.execute_by, r.created_at, r.updated_at, r.person_id, p.name AS requester, p.kind AS requester_kind, o.name AS person,
-	(SELECT count(*) FROM approvals a WHERE a.request_id=r.id AND a.verdict='approve') AS approvals
+	(SELECT count(*) FROM approvals a WHERE a.request_id=r.id AND a.verdict='approve') AS approvals,
+	EXISTS(SELECT 1 FROM approvals a WHERE a.request_id=r.id AND a.person_id=$1) AS decided_by_me
 	FROM requests r JOIN principals p ON p.id=r.requester_id JOIN principals o ON o.id=r.person_id `
 
 func pageWait(r *http.Request) time.Duration {
@@ -59,13 +60,30 @@ func (s *Server) requestRoutes(h func(string, func(http.ResponseWriter, *http.Re
 		if err != nil {
 			return err
 		}
-		rows, err := s.db.Query(r.Context(), `SELECT id, name, accounts, trusted_keys, trust_hash, version, last_seen_at, COALESCE(last_seen_at>now()-interval '90 seconds', false) AS online FROM executors ORDER BY name`)
+		rows, err := s.db.Query(r.Context(), `SELECT id, name, own, slack, accounts, trusted_keys, trust_hash, version, last_seen_at, COALESCE(last_seen_at>now()-interval '90 seconds', false) AS online FROM executors WHERE removed_at IS NULL ORDER BY own DESC, name`)
 		if err != nil {
 			return err
 		}
 		ex, err := pgx.CollectRows(rows, pgx.RowToMap)
 		if err != nil {
 			return err
+		}
+		if c.Kind == "agent" {
+			l, _, err := s.limitsOf(r.Context(), s.db, c.ID)
+			if err != nil {
+				return err
+			}
+			for _, e := range ex { // an agent is shown only what it may ask for
+				left := M{}
+				accounts, _ := e["accounts"].(map[string]any)
+				for a, types := range accounts {
+					list, _ := types.([]any)
+					if list = slices.DeleteFunc(list, func(t any) bool { return !l.allows(t.(string), a) }); len(list) > 0 {
+						left[a] = list
+					}
+				}
+				e["accounts"] = left
+			}
 		}
 		out := M{"operations": catalog.All, "executors": ex}
 		if c.Kind == "person" {
@@ -80,7 +98,7 @@ func (s *Server) requestRoutes(h func(string, func(http.ResponseWriter, *http.Re
 			if err := s.db.QueryRow(r.Context(), `SELECT count(DISTINCT a.principal_id) FROM authenticators a JOIN principals p ON p.id=a.principal_id WHERE a.site='approver' AND a.revoked_at IS NULL AND NOT p.disabled`).Scan(&approvers); err != nil {
 				return err
 			}
-			out["slack"], out["approvers"] = s.cfg.SlackWebhook != "", approvers
+			out["approvers"] = approvers
 		}
 		return send(w, 200, out)
 	})
@@ -114,6 +132,10 @@ func (s *Server) requestRoutes(h func(string, func(http.ResponseWriter, *http.Re
 		ctx := r.Context()
 		if !ok {
 			if err := s.tx(ctx, func(tx pgx.Tx) error {
+				if _, err := s.openIncident(ctx, tx, Incident{Kind: "refused", Title: c.Name + " asked for something your policy blocks", Severity: "medium", Principal: c.ID,
+					Detail: op.Title + " in " + in.Account + ". It was refused and nothing ran. More tries are in the evidence."}); err != nil {
+					return err
+				}
 				return s.record(ctx, tx, "intent.refused", M{"requester": c.ID, "type": in.Type, "account": in.Account, "parameters": in.Parameters, "policy": s.policy.Version})
 			}); err != nil {
 				return err
@@ -126,7 +148,16 @@ func (s *Server) requestRoutes(h func(string, func(http.ResponseWriter, *http.Re
 			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, c.PersonID); err != nil {
 				return err
 			}
+			if err := s.stopped(ctx, tx); err != nil {
+				return err
+			}
 			if err := s.locked(ctx, tx, c.ID, c.PersonID); err != nil {
+				return err
+			}
+			if err := s.paused(ctx, tx, c.ID); err != nil {
+				return err
+			}
+			if err := s.guard(ctx, tx, c, in.Type, in.Account, in.Parameters); err != nil {
 				return err
 			}
 			var open int
@@ -137,7 +168,7 @@ func (s *Server) requestRoutes(h func(string, func(http.ResponseWriter, *http.Re
 				return fail(429, "You already have 10 requests waiting. Wait for a decision or cancel one.")
 			}
 			var ex string
-			err := tx.QueryRow(ctx, `SELECT id FROM executors WHERE last_seen_at>now()-interval '90 seconds' AND accounts->$1 ? $2 ORDER BY id LIMIT 1`, in.Account, in.Type).Scan(&ex)
+			err := tx.QueryRow(ctx, `SELECT id FROM executors WHERE removed_at IS NULL AND last_seen_at>now()-interval '90 seconds' AND accounts->$1 ? $2 ORDER BY id LIMIT 1`, in.Account, in.Type).Scan(&ex)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return fail(409, "No connected executor can do this in %q.", in.Account)
 			} else if err != nil {
@@ -149,6 +180,12 @@ func (s *Server) requestRoutes(h func(string, func(http.ResponseWriter, *http.Re
 			}
 			return s.record(ctx, tx, "request.created", M{"request": id, "requester": c.ID, "type": in.Type, "account": in.Account, "parameters": in.Parameters, "policy": s.policy.Version})
 		})
+		if o := (overLimit{}); errors.As(err, &o) {
+			if err := s.noteOverLimit(ctx, c, op, in.Type, in.Account, o.why); err != nil {
+				return err
+			}
+			return fail(403, "%s", o.why)
+		}
 		if err != nil {
 			return err
 		}
@@ -156,25 +193,7 @@ func (s *Server) requestRoutes(h func(string, func(http.ResponseWriter, *http.Re
 		return send(w, 202, M{"decision": "needs_approval", "request_id": id, "approvals_required": rule.Approvals, "url": s.cfg.Dashboard.Origin + "/request/?id=" + id})
 	})
 
-	h("GET /v1/requests", func(w http.ResponseWriter, r *http.Request) error {
-		c, err := s.caller(r)
-		if err != nil {
-			return err
-		}
-		q := requestView + `WHERE ($1::text IS NOT NULL) AND ` + s.canSee(c)
-		if r.URL.Query().Get("state") == "open" {
-			q += ` AND r.state IN ('preparing','pending','approved','executing')`
-		}
-		rows, err := s.db.Query(r.Context(), q+` ORDER BY r.created_at DESC LIMIT 100`, c.ID)
-		if err != nil {
-			return err
-		}
-		out, err := pgx.CollectRows(rows, pgx.RowToMap)
-		if err != nil {
-			return err
-		}
-		return send(w, 200, M{"requests": out, "now": time.Now()})
-	})
+	h("GET /v1/requests", s.listRequests)
 
 	h("GET /v1/requests/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		c, err := s.caller(r)
@@ -182,14 +201,14 @@ func (s *Server) requestRoutes(h func(string, func(http.ResponseWriter, *http.Re
 			return err
 		}
 		var out M
-		known := r.URL.Query().Get("state")
+		known, approvals := r.URL.Query().Get("state"), r.URL.Query().Get("approvals")
 		err = s.longPoll(r.Context(), pageWait(r), func() (bool, error) {
 			rows, err := s.db.Query(r.Context(), requestView+`WHERE r.id=$2 AND ($1::text IS NOT NULL) AND `+s.canSee(c), c.ID, r.PathValue("id"))
 			if err != nil {
 				return false, err
 			}
 			out, err = pgx.CollectExactlyOneRow(rows, pgx.RowToMap)
-			return err == nil && out["state"] != known, err
+			return err == nil && (out["state"] != known || approvals != "" && approvals != fmt.Sprint(out["approvals"])), err
 		})
 		if err != nil {
 			return err
@@ -202,6 +221,13 @@ func (s *Server) requestRoutes(h func(string, func(http.ResponseWriter, *http.Re
 			return err
 		}
 		if out["decisions"], err = pgx.CollectRows(rows, pgx.RowToMap); err != nil {
+			return err
+		}
+		rows, err = s.db.Query(r.Context(), `SELECT at, type, COALESCE(payload::jsonb->>'verdict','') AS verdict, COALESCE(payload::jsonb->>'person','') AS person_id FROM evidence_log WHERE payload::jsonb->>'request'=$1 ORDER BY seq`, r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		if out["timeline"], err = pgx.CollectRows(rows, pgx.RowToMap); err != nil {
 			return err
 		}
 		var receipt, sig *string
@@ -303,7 +329,7 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) error {
 			}
 			if in.Verdict == core.VerdictReport {
 				// The report names whoever raised it: the agent if there was one.
-				return s.lockdown(ctx, tx, requester, c.ID, "Reported as suspicious from request "+id)
+				return s.lockdown(ctx, tx, requester, c.ID, "Reported as suspicious from request "+id, id)
 			}
 			return nil
 		}
@@ -328,8 +354,9 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) error {
 	return send(w, 200, M{"state": state})
 }
 
-func (s *Server) lockdown(ctx context.Context, tx pgx.Tx, principal, by, reason string) error {
-	if _, err := tx.Exec(ctx, `INSERT INTO lockdowns(id,principal_id,reason,started_by) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, newID("lck"), principal, reason, by); err != nil {
+func (s *Server) lockdown(ctx context.Context, tx pgx.Tx, principal, by, reason, request string) error {
+	added, err := tx.Exec(ctx, `INSERT INTO lockdowns(id,principal_id,reason,started_by) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, newID("lck"), principal, reason, by)
+	if err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE principal_id=$1`, principal); err != nil {
@@ -339,7 +366,19 @@ func (s *Server) lockdown(ctx context.Context, tx pgx.Tx, principal, by, reason 
 		WHERE (requester_id=$1 OR person_id=$1) AND state IN ('preparing','pending','approved')`, principal); err != nil {
 		return err
 	}
-	return s.record(ctx, tx, "lockdown.started", M{"principal": principal, "by": by, "reason": reason})
+	if err := s.record(ctx, tx, "lockdown.started", M{"principal": principal, "by": by, "reason": reason}); err != nil || added.RowsAffected() == 0 {
+		return err
+	}
+	var name string
+	if err := tx.QueryRow(ctx, `SELECT name FROM principals WHERE id=$1`, principal).Scan(&name); err != nil {
+		return err
+	}
+	i := Incident{Kind: "locked", Title: name + " was locked", Detail: reason, Severity: "medium", Principal: principal, By: by}
+	if request != "" {
+		i.Kind, i.Title, i.Severity, i.Request, i.Detail = "reported", name+" was reported for a suspicious request", "high", request, "An approver denied the request and reported it. The account was locked."
+	}
+	_, err = s.openIncident(ctx, tx, i)
+	return err
 }
 
 // seal builds the exact envelope once the executor has read the target.
@@ -382,19 +421,22 @@ func (s *Server) seal(ctx context.Context, tx pgx.Tx, id, executor string, facts
 	return s.record(ctx, tx, "request.sealed", M{"request": id, "digest": digest, "envelope": string(raw)})
 }
 
-// tick applies deadlines. A timeout only ever denies; it never locks anyone out.
+const undecided = "Nobody decided in time"
+
+// tick applies deadlines. A timeout only denies, unless the company also chose
+// to pause whoever asked.
 func (s *Server) tick(ctx context.Context) error {
 	n := 0
 	err := s.tx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `UPDATE requests SET updated_at=now(),
 			state=CASE state WHEN 'preparing' THEN 'failed' WHEN 'executing' THEN 'unknown' ELSE 'expired' END,
 			detail=CASE state WHEN 'preparing' THEN 'The executor did not read the target in time'
-				WHEN 'pending' THEN 'Nobody decided in time'
+				WHEN 'pending' THEN '`+undecided+`'
 				WHEN 'approved' THEN 'The executor did not start in time'
 				ELSE 'No result was received. Check the provider before trying again' END
 			WHERE (state='preparing' AND created_at<now()-interval '60 seconds') OR (state='pending' AND decide_by<=now())
 			   OR (state='approved' AND execute_by<=now()) OR (state='executing' AND updated_at<now()-interval '15 minutes')
-			RETURNING id, state, detail`)
+			RETURNING id, state, detail, requester_id, type`)
 		if err != nil {
 			return err
 		}
@@ -407,10 +449,22 @@ func (s *Server) tick(ctx context.Context) error {
 			if err := s.record(ctx, tx, "request."+d["state"].(string), M{"request": d["id"], "detail": d["detail"]}); err != nil {
 				return err
 			}
+			id, requester := d["id"].(string), d["requester_id"].(string)
+			switch {
+			case d["state"] == "unknown":
+				if _, err := s.openIncident(ctx, tx, Incident{Kind: "unknown", Title: "No result came back: " + catalog.All[d["type"].(string)].Title, Severity: "high", Principal: requester, Request: id,
+					Detail: "The operation was started, but nobody knows if it finished. Check the system itself before trying again."}); err != nil {
+					return err
+				}
+			case d["detail"] == undecided:
+				if err := s.pause(ctx, tx, id, requester); err != nil {
+					return err
+				}
+			}
 		}
 		_, err = tx.Exec(ctx, `DELETE FROM auth_nonces WHERE expires_at<now()`)
 		if err == nil {
-			_, err = tx.Exec(ctx, `DELETE FROM sessions WHERE expires_at<now()`)
+			_, err = tx.Exec(ctx, `DELETE FROM sessions WHERE NOT (`+liveSession+`)`)
 		}
 		return err
 	})
@@ -429,28 +483,5 @@ func (s *Server) notify(id string) {
 		if err := s.pushRequest(ctx, id); err != nil {
 			slog.Warn("push notifications failed", "err", err)
 		}
-	}()
-	if s.cfg.SlackWebhook == "" {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		var typ, account string
-		if err := s.db.QueryRow(ctx, `SELECT type, account FROM requests WHERE id=$1`, id).Scan(&typ, &account); err != nil {
-			return
-		}
-		body, _ := json.Marshal(M{"text": fmt.Sprintf("Approval needed: %s in %s\n%s/#%s", catalog.All[typ].Title, account, s.cfg.Approver.Origin, id)})
-		req, err := http.NewRequestWithContext(ctx, "POST", s.cfg.SlackWebhook, bytes.NewReader(body))
-		if err != nil {
-			return
-		}
-		req.Header.Set("Content-Type", "application/json")
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			slog.Warn("slack notification failed") // the error text would contain the secret URL
-			return
-		}
-		res.Body.Close()
 	}()
 }

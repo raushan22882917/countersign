@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -23,7 +24,7 @@ import (
 	"countersign/packages/core"
 )
 
-const version = "0.1.0"
+const version = core.KeysVersion
 
 type Executor struct {
 	cfg       Config
@@ -33,6 +34,11 @@ type Executor struct {
 	ledger    *Ledger
 	providers map[string]Provider
 	http      *http.Client
+	stale     func() bool // the settings changed, so stop at the next quiet moment
+	greeted   func(error) // called after each hello
+	healthNow *core.Health
+	healthAt  time.Time
+	gate      *Gate // only on a user's own computer
 }
 
 func NewExecutor(cfg Config, dir string) (*Executor, error) {
@@ -116,7 +122,14 @@ func (x *Executor) hello(ctx context.Context) error {
 		return err
 	}
 	var out struct{ Org string }
-	if err := x.call(ctx, "POST", "/v1/executor/hello", map[string]any{"accounts": x.allowed(), "trust_hash": trustHash(t), "trusted_keys": len(t), "version": version}, &out); err != nil {
+	say := map[string]any{"accounts": x.allowed(), "trust_hash": trustHash(t), "trusted_keys": len(t), "version": version, "slack": x.cfg.SlackFile != ""}
+	if h := x.health(ctx); h != nil {
+		say["health"] = h
+	}
+	if x.gate != nil {
+		say["bots"] = x.gate.bots()
+	}
+	if err := x.call(ctx, "POST", "/v1/executor/hello", say, &out); err != nil {
 		return err
 	}
 	if out.Org != x.cfg.Org {
@@ -134,28 +147,33 @@ type Work struct {
 	Parameters map[string]string `json:"parameters"`
 	Envelope   string            `json:"envelope"`
 	Approvals  []core.Approval   `json:"approvals"`
+	Frozen     []string          `json:"frozen"` // bots the gate must refuse
 }
 
 func (x *Executor) Run(ctx context.Context) error {
 	x.recoverStarted()
 	var lastHello time.Time
 	wait := time.Second
-	for ctx.Err() == nil {
+	for ctx.Err() == nil && (x.stale == nil || !x.stale()) {
 		err := func() error {
 			if time.Since(lastHello) > 25*time.Second {
-				if err := x.hello(ctx); err != nil {
+				err := x.hello(ctx)
+				if x.greeted != nil {
+					x.greeted(err)
+				}
+				if err != nil {
 					return err
 				}
 				lastHello = time.Now()
 			}
 			x.deliver(ctx)
 			var w Work
-			if err := x.call(ctx, "GET", "/v1/executor/work?wait=20", nil, &w); err != nil {
+			if err := x.poll(ctx, &w); err != nil {
 				return err
 			}
 			return x.handle(ctx, w)
 		}()
-		if err != nil && ctx.Err() == nil {
+		if err != nil && ctx.Err() == nil && (x.stale == nil || !x.stale()) {
 			slog.Warn("retrying", "err", err)
 			select {
 			case <-time.After(wait):
@@ -169,9 +187,50 @@ func (x *Executor) Run(ctx context.Context) error {
 	return nil
 }
 
+// poll waits for work. New settings cut only the waiting short, never an operation.
+func (x *Executor) poll(ctx context.Context, w *Work) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if x.stale != nil {
+		go func() {
+			for t := time.NewTicker(time.Second); ; {
+				select {
+				case <-ctx.Done():
+					t.Stop()
+					return
+				case <-t.C:
+					if x.stale() {
+						cancel()
+					}
+				}
+			}
+		}()
+	}
+	uri := "/v1/executor/work?wait=20"
+	if x.gate != nil {
+		if x.gate.fresh() { // a gate that just started is closed until it knows what is frozen
+			uri = "/v1/executor/work?wait=0"
+		}
+		uri += "&gate=" + url.QueryEscape(x.gate.frozenList())
+	}
+	if err := x.call(ctx, "GET", uri, nil, w); err != nil {
+		return err
+	}
+	// Any other answer means the list of frozen bots is still right.
+	if x.gate != nil && w.Kind != "gate" {
+		x.gate.contact()
+	}
+	return nil
+}
+
 func (x *Executor) handle(ctx context.Context, w Work) error {
 	switch w.Kind {
 	case "none":
+		return nil
+	case "gate":
+		if x.gate != nil {
+			x.gate.freeze(w.Frozen)
+		}
 		return nil
 	case "inspect":
 		facts, err := x.inspect(ctx, w.Account, w.Type, w.Parameters)
@@ -179,7 +238,11 @@ func (x *Executor) handle(ctx context.Context, w Work) error {
 		if err != nil {
 			in["error"] = err.Error()
 		}
-		return x.call(ctx, "POST", "/v1/executor/inspections", in, nil)
+		if e := x.call(ctx, "POST", "/v1/executor/inspections", in, nil); e != nil || err != nil {
+			return e
+		}
+		x.tellSlack(ctx, w)
+		return nil
 	case "execute":
 		return x.execute(ctx, w)
 	}

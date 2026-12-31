@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,7 +18,18 @@ import (
 type Policy struct {
 	Text    string
 	Version string
+	Rules   []PolicyRule
 	set     *cedar.PolicySet
+}
+
+// PolicyRule is one statement of the policy file, in the order it was written.
+type PolicyRule struct {
+	Name      string   `json:"name"`
+	Effect    string   `json:"effect"`
+	Approvals int64    `json:"approvals"`
+	Groups    []string `json:"groups"`
+	Text      string   `json:"text"`
+	line      int
 }
 
 type Rule struct {
@@ -35,15 +47,21 @@ func LoadPolicy(path string) (*Policy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("policy file: %w", err)
 	}
+	rules := []PolicyRule{}
 	for id, p := range set.All() {
+		out := PolicyRule{Name: string(p.Annotations()["id"]), Effect: "forbid", Groups: []string{}, Text: string(p.MarshalCedar()), line: p.Position().Offset}
 		if p.Effect() == cedar.Permit {
-			if _, err := ruleOf(p); err != nil {
+			r, err := ruleOf(p)
+			if err != nil {
 				return nil, fmt.Errorf("policy %s: %w", id, err)
 			}
+			out.Effect, out.Approvals, out.Groups = "permit", r.Approvals, r.Groups
 		}
+		rules = append(rules, out)
 	}
+	slices.SortFunc(rules, func(a, b PolicyRule) int { return a.line - b.line })
 	h := sha256.Sum256(b)
-	return &Policy{string(b), "sha256:" + hex.EncodeToString(h[:8]), set}, nil
+	return &Policy{string(b), "sha256:" + hex.EncodeToString(h[:8]), rules, set}, nil
 }
 
 func ruleOf(p *cedar.Policy) (Rule, error) {

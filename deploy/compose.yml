@@ -30,10 +30,10 @@ services:
       APPROVER_ORIGIN: "https://${APPROVER_HOST:?}"
       POLICY_FILE: /policies/default.cedar
       STATIC_DIR: /www
-      SLACK_WEBHOOK_URL: "${SLACK_WEBHOOK_URL:-}"
     depends_on: {countersign-db: {condition: service_healthy}}
     networks: [data, link, edge]
     mem_limit: 128m
+    healthcheck: {test: ["CMD", "/control", "health"], interval: 30s, timeout: 5s, retries: 3, start_period: 15s}
 
   # Separate from the control server on purpose. For real protection run this and
   # the executor on a machine the control server's administrators cannot reach.
@@ -44,16 +44,33 @@ services:
     environment: {STATIC_DIR: /www, CONTROL_ORIGIN: "https://${DASHBOARD_HOST:?}"}
     networks: [edge]
     mem_limit: 48m
+    healthcheck: {test: ["CMD", "/pageserver", "health"], interval: 30s, timeout: 5s, retries: 3, start_period: 10s}
 
+  # Only runs the practice system. PRACTICE_ONLY makes it refuse to start with
+  # anyone's key: those stay on the user's own computer, in worlo-keys.
   countersign-executor:
     <<: *safe
     image: countersign-executor
     build: {context: ., target: executor}
-    environment: {DATA_DIR: /data, CONFIG_FILE: /config/executor.json}
+    environment: {DATA_DIR: /data, CONFIG_FILE: /config/executor.json, PRACTICE_ONLY: "1"}
     volumes: ["./executor-data:/data", "./executor-config:/config:ro"]
     depends_on: [countersign-control]
     networks: [link]
     mem_limit: 96m
+
+  # Holds no provider keys. Copy ./backups to another machine as well: these copies
+  # are on the same disk as the database.
+  countersign-backup:
+    <<: *safe
+    init: true
+    image: postgres:16-alpine
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    environment: {PGHOST: countersign-db, PGUSER: countersign, PGDATABASE: countersign, PGPASSWORD: "${POSTGRES_PASSWORD}"}
+    volumes: ["./backups:/backups", "./backup.sh:/backup.sh:ro"]
+    depends_on: {countersign-db: {condition: service_healthy}}
+    networks: [data]
+    mem_limit: 96m
+    healthcheck: {test: ["CMD-SHELL", "find /backups -name 'worlo-*.dump' -mmin -1560 | grep -q ."], interval: 5m, timeout: 5s, retries: 3, start_period: 2m}
 
 volumes: {db: {}}
 networks:

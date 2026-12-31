@@ -57,7 +57,10 @@ func (s *Server) caller(r *http.Request) (*Caller, error) {
 	if t, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		if strings.HasPrefix(t, "agt_") {
 			c.Site = "token"
-			err = s.db.QueryRow(ctx, `SELECT `+cols+` FROM`+from+`AND p.token_hash=$1`, hash(t)).Scan(scan...)
+			err = s.db.QueryRow(ctx, `SELECT `+cols+` FROM`+from+`AND p.token_hash=$1 AND token_live(p)`, hash(t)).Scan(scan...)
+			if err == nil {
+				_, err = s.db.Exec(ctx, `UPDATE principals SET token_used_at=now() WHERE id=$1 AND (token_used_at IS NULL OR token_used_at<now()-interval '1 minute')`, c.ID)
+			}
 		} else {
 			c.Site = "approver"
 			err = s.db.QueryRow(ctx, `SELECT `+cols+` FROM`+from+`AND p.id=(SELECT principal_id FROM sessions WHERE token_hash=$1 AND site='approver' AND expires_at>now())`, hash(t)).Scan(scan...)
@@ -68,7 +71,10 @@ func (s *Server) caller(r *http.Request) (*Caller, error) {
 			return nil, fail(403, "This request came from another site.")
 		}
 		c.Site = "dashboard"
-		err = s.db.QueryRow(ctx, `SELECT `+cols+` FROM`+from+`AND p.id=(SELECT principal_id FROM sessions WHERE token_hash=$1 AND site='dashboard' AND expires_at>now())`, hash(ck.Value)).Scan(scan...)
+		err = s.db.QueryRow(ctx, `SELECT `+cols+` FROM`+from+`AND p.id=(SELECT principal_id FROM sessions WHERE token_hash=$1 AND site='dashboard' AND `+liveSession+`)`, hash(ck.Value)).Scan(scan...)
+		if err == nil {
+			_, err = s.db.Exec(ctx, `UPDATE sessions SET last_seen_at=now() WHERE token_hash=$1 AND (last_seen_at IS NULL OR last_seen_at<now()-interval '1 minute')`, hash(ck.Value))
+		}
 	} else {
 		return nil, fail(401, "Sign in first.")
 	}
@@ -105,13 +111,16 @@ func (s *Server) takeNonce(ctx context.Context, tx pgx.Tx, nonce, purpose, site 
 	return err
 }
 
-func (s *Server) startSession(ctx context.Context, tx pgx.Tx, w http.ResponseWriter, principal, site string) (string, error) {
+func (s *Server) startSession(ctx context.Context, tx pgx.Tx, w http.ResponseWriter, r *http.Request, principal, site string) (string, error) {
 	ttl := 12 * time.Hour
 	if site == "approver" {
 		ttl = time.Hour
 	}
 	tok, th := newToken("ses")
-	if _, err := tx.Exec(ctx, `INSERT INTO sessions VALUES ($1,$2,$3,$4)`, th, principal, site, time.Now().Add(ttl)); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO sessions(token_hash,principal_id,site,expires_at,device,created_at,last_seen_at,verified_at) VALUES ($1,$2,$3,$4,$5,now(),now(),now())`, th, principal, site, time.Now().Add(ttl), deviceName(r.UserAgent())); err != nil {
+		return "", err
+	}
+	if err := s.record(ctx, tx, "session.started", M{"person": principal, "site": site, "device": deviceName(r.UserAgent())}); err != nil {
 		return "", err
 	}
 	if site == "dashboard" {
@@ -211,7 +220,7 @@ func (s *Server) authRoutes(h func(string, func(http.ResponseWriter, *http.Reque
 			if err := s.record(ctx, tx, "passkey.enrolled", M{"person": person, "site": site, "fingerprint": fp}); err != nil {
 				return err
 			}
-			tok, err = s.startSession(ctx, tx, w, person, site)
+			tok, err = s.startSession(ctx, tx, w, r, person, site)
 			return err
 		})
 		if err != nil {
@@ -252,7 +261,18 @@ func (s *Server) authRoutes(h func(string, func(http.ResponseWriter, *http.Reque
 			if err := core.CheckAssertion(key, in.Assertion, core.PurposeSignIn, in.Nonce, s.site(site)); err != nil {
 				return fail(401, "Sign-in failed: %v.", err)
 			}
-			tok, err = s.startSession(ctx, tx, w, id, site)
+			if site == "dashboard" {
+				var admin bool
+				if err := tx.QueryRow(ctx, `SELECT is_admin FROM principals WHERE id=$1`, id).Scan(&admin); err != nil {
+					return err
+				}
+				if !admin {
+					if err := s.paused(ctx, tx, id); err != nil {
+						return err
+					}
+				}
+			}
+			tok, err = s.startSession(ctx, tx, w, r, id, site)
 			return err
 		})
 		if err != nil {
@@ -289,7 +309,11 @@ func (s *Server) authRoutes(h func(string, func(http.ResponseWriter, *http.Reque
 		if err != nil {
 			return err
 		}
-		return send(w, 200, M{"me": c, "approval_keys": keys, "approver_url": s.cfg.Approver.Origin})
+		company, err := s.setting(r.Context(), s.db, "company")
+		if err != nil {
+			return err
+		}
+		return send(w, 200, M{"me": c, "approval_keys": keys, "approver_url": s.cfg.Approver.Origin, "company": company})
 	})
 
 	// A new approval key does nothing until the executor's operator accepts it.
@@ -300,6 +324,9 @@ func (s *Server) authRoutes(h func(string, func(http.ResponseWriter, *http.Reque
 		}
 		if c.Site != "dashboard" {
 			return fail(403, "Open the dashboard to do this.")
+		}
+		if err := s.fresh(r); err != nil {
+			return err
 		}
 		var link string
 		err = s.tx(r.Context(), func(tx pgx.Tx) error {

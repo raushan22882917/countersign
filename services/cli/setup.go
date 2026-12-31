@@ -21,9 +21,10 @@ import (
 // settings hold tokens that can only ask for operations. No token here can
 // approve or run one.
 type settings struct {
-	URL    string            `json:"url"`
-	Token  string            `json:"token,omitempty"`
-	Tokens map[string]string `json:"tokens,omitempty"` // by agent
+	URL    string              `json:"url"`
+	Token  string              `json:"token,omitempty"`
+	Tokens map[string]string   `json:"tokens,omitempty"` // by agent
+	Renew  map[string]*renewal `json:"renew,omitempty"`
 }
 
 func home() string {
@@ -44,7 +45,7 @@ func loadSettings() (s settings) {
 func credentials(agent string) (base, tok string) {
 	s := loadSettings()
 	base, tok = s.URL, s.Token
-	if t := s.Tokens[agent]; t != "" {
+	if t := s.Tokens[tokenName(agent)]; t != "" {
 		tok = t
 	}
 	// Both or neither, so a saved token is never sent to another address.
@@ -70,7 +71,7 @@ func setup(args []string, install bool) error {
 		return errors.New("setup supports macOS and Linux; on Windows, run your agents in WSL")
 	}
 	var names []string
-	addr, dry, yes, newToken := "", false, false, false
+	addr, code, dry, yes, newToken := "", "", false, false, false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--dry-run":
@@ -84,6 +85,11 @@ func setup(args []string, install bool) error {
 				return errors.New("--url needs an address")
 			}
 			addr = args[i]
+		case "--code":
+			if i++; i == len(args) {
+				return errors.New("--code needs the code from the dashboard")
+			}
+			code = args[i]
 		default:
 			if !slices.ContainsFunc(agents, func(a agent) bool { return a.name == args[i] }) {
 				return fmt.Errorf("unknown agent %q; known agents: %s", args[i], known())
@@ -116,10 +122,43 @@ func setup(args []string, install bool) error {
 			return err
 		}
 		if s.URL != "" && s.URL != addr {
-			s.Token, s.Tokens = "", nil // tokens belong to one server
+			s.Token, s.Tokens, s.Renew = "", nil, nil // tokens belong to one server
 		}
 		s.URL = addr
-		if newToken || s.Token == "" && !slices.ContainsFunc(chosen, func(a agent) bool { return s.Tokens[a.name] != "" }) {
+		if code != "" {
+			// Looked for first, so a mistake in a settings file does not use up the code.
+			for _, a := range chosen {
+				for _, f := range a.files(p) {
+					if _, err := f.plan(true); err != nil {
+						return fmt.Errorf("%s: %w. Nothing was changed, and the code still works", a.title, err)
+					}
+				}
+			}
+			own := []string{}
+			for _, a := range chosen {
+				own = append(own, a.name)
+			}
+			if len(names) == 0 {
+				own = append(own, "cli")
+			}
+			if !yes {
+				fmt.Printf("Each of these gets a key of its own: %s. Continue? [y/N] ", strings.Join(own, ", "))
+				line, _ := in.ReadString('\n')
+				if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+					return errors.New("nothing was changed")
+				}
+			}
+			if err := s.separate(code, own); err != nil {
+				return fmt.Errorf("nothing was changed: %w", err)
+			}
+			if len(names) == 0 {
+				s.Token = "" // nothing uses the shared one any more
+			}
+			if err := writeFile(configFile(), []byte(pretty(s)), 0o600); err != nil {
+				return err
+			}
+			fmt.Println("Each agent now has its own key.")
+		} else if newToken || s.Token == "" && !slices.ContainsFunc(chosen, func(a agent) bool { return s.Tokens[a.name] != "" }) {
 			tok, err := askToken(in)
 			if err != nil {
 				return err
@@ -130,6 +169,7 @@ func setup(args []string, install bool) error {
 				}
 				for _, n := range names {
 					s.Tokens[n] = tok
+					delete(s.Renew, n) // a token pasted by hand cannot renew itself
 				}
 			} else {
 				s.Token = tok
@@ -341,7 +381,11 @@ func check(w io.Writer) error {
 		if a.note != "" {
 			fmt.Fprintf(w, "%-24s %s\n", "", a.note)
 		}
-		report(a.name)
+		agentName = a.name
+		if _, err := call("GET", "/v1/catalog", nil); err != nil {
+			fmt.Fprintf(w, "%-24s its key: %v\n", "", err)
+			bad = true
+		}
 	}
 	agentName = ""
 	if _, err := call("GET", "/v1/catalog", nil); err != nil {
@@ -367,7 +411,7 @@ func tryHook(bin, agent string) error {
 		}
 		return string(out), c.ProcessState.ExitCode()
 	}
-	if out, code := run("terraform destroy"); code != 2 && !(code == 0 && strings.Contains(out, "Blocked by Countersign")) {
+	if out, code := run("terraform destroy"); code != 2 && !(code == 0 && strings.Contains(out, "Blocked by Worlo")) {
 		return errors.New("the hook did not block a protected command")
 	}
 	if out, code := run("ls"); code != 0 || strings.Contains(out, "Blocked") {

@@ -169,6 +169,12 @@ func editJSON(b []byte, set []setting, install bool) ([]byte, error) {
 				}
 			}
 			if !install {
+				// A list that only we used goes too.
+				if left, _ := lookup(read(), s.at); same > 0 && len(left.([]any)) == 0 {
+					if err := patch("remove", pointer(s.at), nil); err != nil {
+						return nil, err
+					}
+				}
 				continue
 			}
 			if !have {

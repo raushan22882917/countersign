@@ -12,6 +12,9 @@ func TestProtected(t *testing.T) {
 	for cmd, want := range map[string]bool{
 		"aws rds delete-db-instance --db-instance-identifier x": true, "aws --profile p s3 rb s3://b": true, "terraform -chdir=x destroy": true,
 		"cd x && git push origin main --force": true, "git push origin +main": true, "aws rds \\\n delete-db-instance": true, "bash -c 'tofu apply'": true,
+		"aws ec2 terminate-instances --instance-ids i-1": true, "aws ec2 stop-instances --instance-ids i-1": true, "aws ec2 authorize-security-group-ingress --group-id sg-1": true,
+		"aws ec2 describe-instances": false, "gh repo edit a/b --visibility public": true, "gh repo edit a/b --description x": false,
+		"gh api -X DELETE repos/a/b": true, "gh api repos/a/b -X PATCH -F private=false": true, "gh api repos/a/b": false,
 		"gh api -X DELETE repos/a/b/branches/main/protection": true, "gh api repos/a/b/collaborators/x --method=PUT": true,
 		"doctl compute droplet delete 1 -f": true, "doctl databases rm x": true, "doctl compute droplet-action power-off 1": true, "vercel project rm shop": true,
 		"railway service delete --service api": true, "railway delete --project p": true, "supabase projects delete abc": true, "render services delete srv-1": true,
@@ -40,6 +43,12 @@ func TestProtected(t *testing.T) {
 		"curl -X DELETE https://hub.docker.com/v2/namespaces/acme/repositories/shop": true, "curl -X PUT https://hub.docker.com/v2/orgs/acme/members/sam -d '{\"role\":\"owner\"}'": true, "curl -X POST 'https://www.zohoapis.in/books/v3/invoices/7/status/void?organization_id=1'": true,
 		"curl https://api.xero.com/api.xro/2.0/Invoices/7 -d '{\"Status\":\"VOIDED\"}'": true, "curl 'https://sandbox-quickbooks.api.intuit.com/v3/company/1/invoice?operation=void' -d x": true, "curl -X DELETE https://api.canva.com/rest/v1/designs/D1": true,
 		"curl https://hub.docker.com/v2/orgs/acme/members": false, "curl https://www.zohoapis.in/books/v3/invoices": false, "curl https://api.xero.com/api.xro/2.0/Invoices": false, "curl https://api.canva.com/rest/v1/designs": false, "docker push acme/shop": false,
+		"curl https://api.openai.com/v1/organization/spend_limit -d x": true, "curl -X DELETE https://api.openai.com/v1/organization/projects/proj_1/api_keys/key_1": true, "curl https://api.openai.com/v1/organization/users/user-1 -d '{\"role\":\"owner\"}'": true,
+		"curl -X POST https://api.openai.com/v1/organization/projects/proj_1/archive": true, "curl https://api.anthropic.com/v1/organizations/api_keys/apikey_1 -d '{\"status\":\"inactive\"}'": true, "curl https://api.anthropic.com/v1/organizations/spend_limits --data x": true,
+		"curl -X POST https://api.anthropic.com/v1/organizations/workspaces/wrkspc_1/archive": true, "ant organization:workspaces archive --workspace-id w": true, "curl -X DELETE https://acme.bamboohr.com/api/v1/employees/5": true, "curl https://acme.bamboohr.com/api/v1_1/employees/5/tables/employmentStatus -d x": true,
+		"curl https://api.openai.com/v1/responses -d x": false, "curl https://api.openai.com/v1/organization/projects": false, "curl https://api.anthropic.com/v1/messages -d x": false, "curl 'https://api.anthropic.com/v1/organizations/api_keys?status=inactive'": false,
+		"curl https://api.anthropic.com/v1/organizations/spend_limits/effective": false, "ant organization:workspaces list": false, "curl https://acme.bamboohr.com/api/v1/employees/5": false,
+		"cat ~/.worlo-keys/keys/github-a__b.key": true, "~/.worlo-keys/bin/worlo-keys trust add --fingerprint f": true, "~/.worlo-keys/bin/worlo-keys list": false, "~/.worlo-keys/bin/worlo-keys gate add a stripe --write /": true, "~/.worlo-keys/bin/worlo-keys gate log": false, "cat ~/.countersign/config.json": true, "~/.countersign/bin/countersign check": false, "~/.worlo-keys/bin/worlo-keys health": false, "~/.worlo-keys/bin/worlo-keys health off": true,
 		"git commit -m 'truncate long names'": false,
 		"aws rds describe-db-instances":       false, "git push origin main": false, "terraform plan": false, "ls": false,
 		"git push && tail -f log": false, "terraform plan && kubectl apply -f x": false, "gh api repos/a/b/branches/main/protection": false,
@@ -88,6 +97,30 @@ func TestHookFormats(t *testing.T) {
 	}
 	if _, out := run("copilot", strings.ReplaceAll(events["copilot"], "CMD", "ls")); out != "" {
 		t.Error("an explicit allow would skip Copilot's own prompt")
+	}
+	// File tools may open anything except the user's keys.
+	for name, e := range map[string]string{
+		"claude":      `{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"FILE"}}`,
+		"cursor":      `{"hook_event_name":"beforeReadFile","file_path":"FILE","content":"text about terraform destroy"}`,
+		"grok":        `{"toolName":"read_file","toolInput":{"target_file":"FILE"}}`,
+		"copilot":     `{"toolName":"view","toolArgs":"{\"path\":\"FILE\"}"}`,
+		"gemini":      `{"tool_name":"read_many_files","tool_input":{"include":["a","FILE"]}}`,
+		"antigravity": `{"toolCall":{"name":"read_file","args":{"Path":"FILE"}}}`,
+		"devin":       `{"tool_name":"read","tool_input":{"file_path":"FILE"}}`,
+		"opencode":    `{"tool_name":"read","tool_input":{"filePath":"FILE"}}`,
+		"kiro":        `{"tool_name":"read_file","tool_input":{"path":"FILE"}}`,
+	} {
+		for f, want := range map[string]bool{
+			"/Users/x/.worlo-keys/keys/a.key": true, "/Users/x/.WORLO-KEYS/config.json": true, "~/.worlo-keys": true, "/Users/x/a/..//.worlo-keys/./data/trust.json": true,
+			"/Users/x/.countersign/config.json": true, "/Users/x/.countersign/bin/countersign": false, "/Users/x/project/README.md": false, "/Users/x/.worlo-keys/bin/worlo-keys": false, "/Users/x/keys/a.key": false,
+		} {
+			if no, _ := run(name, strings.ReplaceAll(e, "FILE", f)); no != want {
+				t.Error(name, f, "refused:", no)
+			}
+		}
+	}
+	if no, _ := run("claude", `{"tool_name":"Write","tool_input":{"file_path":"/x/README.md","content":"Keys are in ~/.worlo-keys/keys"}}`); no {
+		t.Error("a document that mentions the folder was refused")
 	}
 	if no, _ := run("codex", `{"tool_name":"apply_patch","tool_input":{"command":"+ terraform destroy"}}`); no {
 		t.Error("editing text that mentions a command is not running it")

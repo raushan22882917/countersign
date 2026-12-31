@@ -11,9 +11,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -49,11 +52,15 @@ func (s *Server) executor(r *http.Request) (string, ed25519.PublicKey, []byte, e
 	id, ts, nonce := r.Header.Get("X-Executor"), r.Header.Get("X-Timestamp"), r.Header.Get("X-Nonce")
 	n, _ := strconv.ParseInt(ts, 10, 64)
 	at := time.Unix(n, 0)
-	if d := time.Since(at); d > time.Minute || d < -time.Minute || len(nonce) < 16 || len(nonce) > 64 {
+	if len(nonce) < 16 || len(nonce) > 64 {
 		return "", nil, nil, deny
 	}
+	if d := time.Since(at); d > time.Minute || d < -time.Minute {
+		return "", nil, nil, fail(401, "The clock on this computer is wrong. Set it and try again.")
+	}
 	var stored string
-	err = s.db.QueryRow(r.Context(), `SELECT public_key FROM executors WHERE id=$1`, id).Scan(&stored)
+	var removed bool
+	err = s.db.QueryRow(r.Context(), `SELECT public_key, removed_at IS NOT NULL FROM executors WHERE id=$1`, id).Scan(&stored, &removed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil, nil, deny
 	} else if err != nil {
@@ -63,6 +70,9 @@ func (s *Server) executor(r *http.Request) (string, ed25519.PublicKey, []byte, e
 	sig, _ := base64.StdEncoding.DecodeString(r.Header.Get("X-Signature"))
 	if !ed25519.Verify(pub, core.ExecutorMessage(r.Method, r.URL.RequestURI(), ts, nonce, body), sig) {
 		return "", nil, nil, deny
+	}
+	if removed {
+		return "", nil, nil, fail(410, "This computer was removed in the dashboard. Join again with a new code.")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -87,7 +97,110 @@ func decode(body []byte, v any) error {
 	return nil
 }
 
+var accountName = regexp.MustCompile(`^[a-z]{2,30}:[A-Za-z0-9._/-]{1,200}$`)
+
+// joinRoutes let a user's own computer register. Keys to connected systems stay
+// on that computer; nothing here can receive one.
+func (s *Server) joinRoutes(h func(string, func(http.ResponseWriter, *http.Request) error)) {
+	// Makes a code that lets one computer register itself. Only its public key ever arrives here.
+	h("POST /v1/executors/invites", func(w http.ResponseWriter, r *http.Request) error {
+		c, err := s.freshAdmin(r)
+		if err != nil {
+			return err
+		}
+		var in struct {
+			Name string `json:"name"`
+		}
+		if err := read(r, &in); err != nil {
+			return err
+		}
+		in.Name = strings.TrimSpace(in.Name)
+		if in.Name == "" || utf8.RuneCountInString(in.Name) > 60 {
+			return fail(422, "Give the computer a name of up to 60 characters.")
+		}
+		code, th := newToken("join")
+		ctx := r.Context()
+		err = s.tx(ctx, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `INSERT INTO executor_invites VALUES ($1,$2,$3,$4)`, th, in.Name, c.ID, time.Now().Add(24*time.Hour)); err != nil {
+				return err
+			}
+			return s.record(ctx, tx, "executor.invited", M{"name": in.Name, "by": c.ID})
+		})
+		if err != nil {
+			return err
+		}
+		return send(w, 201, M{"code": code})
+	})
+
+	h("POST /v1/executors/join", func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.limit(r, 20); err != nil {
+			return err
+		}
+		var in struct {
+			Code      string `json:"code"`
+			PublicKey string `json:"public_key"`
+			Signature string `json:"signature"`
+		}
+		if err := read(r, &in); err != nil {
+			return err
+		}
+		pub, err := base64.StdEncoding.DecodeString(in.PublicKey)
+		sig, _ := base64.StdEncoding.DecodeString(in.Signature)
+		if err != nil || len(pub) != ed25519.PublicKeySize || !ed25519.Verify(pub, core.JoinMessage(in.Code, in.PublicKey), sig) {
+			return fail(400, "The key of this computer is not valid.")
+		}
+		id, ctx := executorID(pub), r.Context()
+		err = s.tx(ctx, func(tx pgx.Tx) error {
+			var name, by string
+			err := tx.QueryRow(ctx, `UPDATE executor_invites SET used_at=now() WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now()
+				AND EXISTS (SELECT 1 FROM principals p WHERE p.id=created_by AND p.is_admin AND NOT p.disabled) RETURNING name, created_by`, hash(in.Code)).Scan(&name, &by)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fail(400, "This code does not work. It works once, for 24 hours. Create a new one in the dashboard.")
+			} else if err != nil {
+				return err
+			}
+			t, err := tx.Exec(ctx, `INSERT INTO executors(id,name,public_key,own) VALUES ($1,$2,$3,true)
+				ON CONFLICT (id) DO UPDATE SET name=$2, removed_at=NULL WHERE executors.own`, id, name, in.PublicKey)
+			if err != nil {
+				return err
+			}
+			if t.RowsAffected() != 1 {
+				return fail(409, "This key belongs to the server's own executor.")
+			}
+			return s.record(ctx, tx, "executor.added", M{"executor": id, "name": name, "by": by})
+		})
+		if err != nil {
+			return err
+		}
+		return send(w, 201, M{"executor": id, "org": s.org, "approver": s.cfg.Approver})
+	})
+
+	// For a computer that was lost or is no longer used. It takes effect at once.
+	h("POST /v1/executors/{id}/remove", func(w http.ResponseWriter, r *http.Request) error {
+		c, err := s.freshAdmin(r)
+		if err != nil {
+			return err
+		}
+		id, ctx := r.PathValue("id"), r.Context()
+		err = s.tx(ctx, func(tx pgx.Tx) error {
+			var name string
+			if err := tx.QueryRow(ctx, `UPDATE executors SET removed_at=now(), accounts='{}', health=NULL, last_seen_at=NULL WHERE id=$1 AND own AND removed_at IS NULL RETURNING name`, id).Scan(&name); err != nil {
+				return err
+			}
+			if err := s.noteAccounts(ctx, tx, id, nil); err != nil {
+				return err
+			}
+			return s.record(ctx, tx, "executor.removed", M{"executor": id, "name": name, "by": c.ID})
+		})
+		if err != nil {
+			return err
+		}
+		return send(w, 200, M{"ok": true})
+	})
+}
+
 func (s *Server) executorRoutes(h func(string, func(http.ResponseWriter, *http.Request) error)) {
+	s.joinRoutes(h)
 	h("POST /v1/executor/hello", func(w http.ResponseWriter, r *http.Request) error {
 		id, _, body, err := s.executor(r)
 		if err != nil {
@@ -98,9 +211,20 @@ func (s *Server) executorRoutes(h func(string, func(http.ResponseWriter, *http.R
 			TrustHash   string              `json:"trust_hash"`
 			TrustedKeys int                 `json:"trusted_keys"`
 			Version     string              `json:"version"`
+			Slack       bool                `json:"slack"`
+			Health      *core.Health        `json:"health"`
+			Bots        []core.Bot          `json:"bots"`
 		}
 		if err := decode(body, &in); err != nil {
 			return err
+		}
+		if len(in.Accounts) > 200 {
+			return fail(422, "One computer can hold 200 connections.")
+		}
+		for a := range in.Accounts {
+			if !accountName.MatchString(a) {
+				return fail(422, "An account name is not valid.")
+			}
 		}
 		ctx := r.Context()
 		err = s.tx(ctx, func(tx pgx.Tx) error {
@@ -108,7 +232,16 @@ func (s *Server) executorRoutes(h func(string, func(http.ResponseWriter, *http.R
 			if err := tx.QueryRow(ctx, `SELECT trust_hash FROM executors WHERE id=$1 FOR UPDATE`, id).Scan(&old); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `UPDATE executors SET accounts=$2, trust_hash=$3, trusted_keys=$4, version=$5, last_seen_at=now() WHERE id=$1`, id, in.Accounts, in.TrustHash, in.TrustedKeys, in.Version); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE executors SET accounts=$2, trust_hash=$3, trusted_keys=$4, version=$5, slack=$6, last_seen_at=now() WHERE id=$1`, id, in.Accounts, in.TrustHash, in.TrustedKeys, in.Version, in.Slack); err != nil {
+				return err
+			}
+			if err := s.noteAccounts(ctx, tx, id, in.Accounts); err != nil {
+				return err
+			}
+			if err := s.noteHealth(ctx, tx, id, in.Health); err != nil {
+				return err
+			}
+			if err := s.noteBots(ctx, tx, id, in.Bots); err != nil {
 				return err
 			}
 			if old == in.TrustHash {
@@ -130,6 +263,17 @@ func (s *Server) executorRoutes(h func(string, func(http.ResponseWriter, *http.R
 		var out M
 		ctx := r.Context()
 		err = s.longPoll(ctx, pageWait(r), func() (bool, error) {
+			// A computer with a key gate says what it already refuses, and hears of a change at once.
+			if q := r.URL.Query(); q.Has("gate") {
+				frozen, err := s.frozenBots(ctx, id)
+				if err != nil {
+					return false, err
+				}
+				if strings.Join(frozen, ",") != q.Get("gate") {
+					out = M{"kind": "gate", "frozen": frozen}
+					return true, nil
+				}
+			}
 			var req, state, typ, account string
 			var params json.RawMessage
 			var envelope *string
@@ -210,6 +354,9 @@ func (s *Server) executorRoutes(h func(string, func(http.ResponseWriter, *http.R
 		}
 		ctx := r.Context()
 		err = s.tx(ctx, func(tx pgx.Tx) error {
+			if err := s.stopped(ctx, tx); err != nil {
+				return err
+			}
 			var req, requester, person string
 			err := tx.QueryRow(ctx, `SELECT r.id, r.requester_id, r.person_id FROM requests r JOIN permits p ON p.request_id=r.id
 				WHERE p.id=$1 AND p.executor_id=$2 AND p.consumed_at IS NULL AND p.expires_at>now() AND r.state='approved' FOR UPDATE`, r.PathValue("id"), id).Scan(&req, &requester, &person)
@@ -220,6 +367,11 @@ func (s *Server) executorRoutes(h func(string, func(http.ResponseWriter, *http.R
 			}
 			if err := s.locked(ctx, tx, requester, person); err != nil {
 				return err
+			}
+			if _, frozen, err := s.limitsOf(ctx, tx, requester); err != nil {
+				return err
+			} else if frozen {
+				return fail(423, "This agent is frozen.")
 			}
 			if _, err := tx.Exec(ctx, `UPDATE permits SET consumed_at=now() WHERE id=$1`, r.PathValue("id")); err != nil {
 				return err

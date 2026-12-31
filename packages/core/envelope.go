@@ -101,6 +101,11 @@ type Receipt struct {
 }
 
 // ExecutorMessage is what an executor signs on every call to the control server.
+// JoinMessage is signed by a computer that registers itself, to show it holds the private key.
+func JoinMessage(code, publicKey string) []byte {
+	return []byte("countersign/v1/join\n" + code + "\n" + publicKey)
+}
+
 func ExecutorMessage(method, uri, timestamp, nonce string, body []byte) []byte {
 	return []byte("countersign/v1/executor\n" + method + "\n" + uri + "\n" + timestamp + "\n" + nonce + "\n" + Digest(body))
 }

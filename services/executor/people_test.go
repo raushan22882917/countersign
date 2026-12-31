@@ -64,7 +64,7 @@ func TestMoneyAndPeople(t *testing.T) {
 		{"razorpay.payment.refund", map[string]string{"payment": pay, "amount": "12.5"}, "Refund", "12.50 INR", "POST " + rz + "payments/" + pay + "/refund", `{"amount":1250,"speed":"normal"}`, 200, `{"id":"rfnd_1","status":"processed"}`},
 		{"razorpay.subscription.cancel", map[string]string{"subscription": sub}, "Paid until", "2015-12-04", "POST " + rz + "subscriptions/" + sub + "/cancel", `{"cancel_at_cycle_end":false}`, 200, `{"status":"cancelled"}`},
 		{"paypal.payment.refund", map[string]string{"capture": cap1, "amount": "12.5"}, "Refund", "12.50 USD", "POST " + pp + "v2/payments/captures/" + cap1 + "/refund", `{"amount":{"currency_code":"USD","value":"12.50"}}`, 201, `{"id":"1JU","status":"COMPLETED"}`},
-		{"paypal.subscription.cancel", map[string]string{"subscription": psub}, "Customer", "a@b.test", "POST " + pp + "v1/billing/subscriptions/" + psub + "/cancel", `{"reason":"Approved in Countersign"}`, 204, ""},
+		{"paypal.subscription.cancel", map[string]string{"subscription": psub}, "Customer", "a@b.test", "POST " + pp + "v1/billing/subscriptions/" + psub + "/cancel", `{"reason":"Approved in Worlo"}`, 204, ""},
 		{"okta.user.suspend", map[string]string{"user_id": okta}, "Admin roles now", "APP_ADMIN, User Administrator", "POST " + ok + "/lifecycle/suspend", "", 200, ""},
 		{"okta.user.deactivate", map[string]string{"user_id": okta}, "Name", "Sam Roy", "POST " + ok + "/lifecycle/deactivate", "", 200, ""},
 		{"okta.user.grant_role", map[string]string{"user_id": okta, "role": "SUPER_ADMIN"}, "Signs in as", "sam@acme.example", "POST " + ok + "/roles", `{"type":"SUPER_ADMIN"}`, 201, ""},
@@ -199,7 +199,7 @@ func TestMoneyAndPeople(t *testing.T) {
 			}
 		})
 	}
-	// Countersign must not lock itself out.
+	// Worlo must not lock itself out.
 	w, _ := newWorkspace(accounts["googleworkspace"])
 	for _, op := range []string{"googleworkspace.user.suspend", "googleworkspace.user.delete"} {
 		if _, err := w.Execute(context.Background(), op, map[string]string{"email": "admin@acme.example"}); outcome(err) != "failure" {

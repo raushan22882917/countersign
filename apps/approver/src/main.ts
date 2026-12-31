@@ -1,7 +1,7 @@
 import { canonical, digest, fingerprint, visible } from "@countersign/web/core";
 import { createPasskey, signWithPasskey } from "@countersign/web/passkey";
 import * as device from "./device";
-import { catalog, providers } from "@countersign/web/catalog";
+import { catalog, providers, riskOf } from "@countersign/web/catalog";
 
 interface Envelope {
   type: string; type_version: number; account: string; executor: string; org: string;
@@ -66,11 +66,11 @@ function enrol(invite: string) {
   show(el("h1", "", "Create your approval passkey"), el("p", "", "You will use it to approve or deny requests. Create it on the phone or computer you will approve from, not the one you make requests from."),
     button("main", "Create passkey", async () => {
       const o = await api<{ nonce: string; person: string; name: string }>("POST", "/v1/auth/options", { Purpose: "enrol", Invite: invite });
-      const k = await createPasskey({ rpId: location.hostname, rpName: "Countersign approvals", person: o.person, name: o.name, site: "approver", nonce: o.nonce });
+      const k = await createPasskey({ rpId: location.hostname, rpName: "Worlo approvals", person: o.person, name: o.name, site: "approver", nonce: o.nonce });
       token = (await api<{ token: string }>("POST", "/v1/auth/enrol", { nonce: o.nonce, invite, ...k })).token;
       history.replaceState(null, "", "/");
       const f = await fingerprint(o.person, k.assertion.credential_id, k.public_key);
-      show(el("h1", "", "Passkey created"), el("p", "", "It cannot approve anything yet. Send this fingerprint to the person who runs the executor, so they can accept your key."),
+      show(el("h1", "", "Passkey created"), el("p", "", "It cannot approve anything yet. Accept this fingerprint on each computer that holds keys, or read it to the person who runs one."),
         el("section", "", el("h2", "", "Your key fingerprint"), el("div", "code", f)),
         ...installHelp(), button("main", "Continue", home));
     }));
@@ -82,7 +82,7 @@ function installHelp(): Child[] {
   if (device.canInstall()) return [el("section", "", el("h2", "", "Install the app"), el("p", "", "Open it like any other app and get a notification for each request."),
     button("plain", "Install", async () => { await device.install(); if (token) await home(); }))];
   if (device.isApple()) return [el("section", "", el("h2", "", "Put the app on your Home Screen"), el("ol", "",
-    el("li", "", "In Safari, tap the Share button."), el("li", "", "Choose Add to Home Screen, then Add."), el("li", "", "Open Countersign from your Home Screen and sign in with the same passkey.")),
+    el("li", "", "In Safari, tap the Share button."), el("li", "", "Choose Add to Home Screen, then Add."), el("li", "", "Open Worlo from your Home Screen and sign in with the same passkey.")),
     el("p", "quiet", "iPhone only sends notifications to apps added this way."))];
   if (device.isAndroid()) return [el("section", "", el("h2", "", "Install the app"), el("p", "", "In Chrome, open the menu and choose Add to Home screen, then Install."))];
   return [];
@@ -150,7 +150,7 @@ async function review(id: string) {
     const out = await api<{ state: string }>("POST", `/v1/requests/${id}/decisions`, { verdict, assertion });
     const text = verdict === "report" ? ["Denied and reported", "The requester is locked. Two administrators must unlock them."]
       : verdict === "deny" ? ["Denied", "Nothing will run."]
-      : out.state === "approved" ? ["Approved", "The executor will check your signature, then run exactly this operation once."]
+      : out.state === "approved" ? ["Approved", "The computer that holds the keys will check your signature, then run exactly this operation once."]
       : ["Your approval is recorded", "Someone else still needs to approve."];
     show(el("h1", "", text[0]!), el("p", "", text[1]!), button("main", "Back to list", waiting));
   };
@@ -162,7 +162,7 @@ async function review(id: string) {
     el("h1", "", op.title),
     el("p", "", time, ` · ${providers[op.provider] ?? op.provider} · ${visible(e.account)}`),
     el("section", "", el("h2", "", "Exactly this will run"), list(op.parameters.map((p) => [p.label, e.parameters[p.name]!]))),
-    el("section", "", el("h2", "", "What it does"), el("p", "", op.effect), op.reversible ? el("div", "", "This can be undone.") : el("div", "warn", "This cannot be undone.")),
+    el("section", "", el("h2", "", "What it does"), el("p", "", op.effect), op.reversible ? el("div", "", "This can be undone.") : el("div", "warn", "This cannot be undone."), el("p", "", `Risk: ${riskOf(e.type).level}. ${riskOf(e.type).why}.`)),
     el("section", "", el("h2", "", "Target right now"), list(Object.entries(e.target))),
     el("section", "", el("h2", "", "Who is asking"), list([...(e.requester.agent ? [["Agent", e.requester.agent_name] as [string, string]] : []), [e.requester.agent ? "Owner" : "Person", e.requester.person_name], ["Approvals", `${r.approvals} of ${e.approvals_required}`]])),
     el("section", "", el("h2", "", "Their reason (not verified)"), el("blockquote", "", visible(e.justification))),

@@ -47,68 +47,27 @@ Back up the database (evidence, people, requests) and `executor-data` (its ident
 
 ## Connect a real system
 
-The dashboard's Connect page has a step-by-step guide for each system. They all end with one command, which asks for the key, tests it, and puts the old settings back if the test fails:
+This server never holds a key. Its own executor runs only the practice system, and `PRACTICE_ONLY` in `compose.yml` stops it from starting if someone adds an account with a key.
 
-```bash
-ssh -t root@SERVER /opt/countersign/connect.sh github OWNER/REPO
-```
-
-```bash
-ssh -t root@SERVER /opt/countersign/connect.sh aws ACCOUNT_ID
-```
-
-```bash
-ssh -t root@SERVER /opt/countersign/connect.sh slack
-```
-
-For the other providers, choose a short name for the connection:
+Keys stay on a computer that belongs to the user, in the program `worlo-keys`. It is the same executor. It only calls out over HTTPS, so nothing has to be opened on that computer. The dashboard's Connect page, under Your computer, gives a one-use code and the commands:
 
 ```sh
-ssh -t root@SERVER /opt/countersign/connect.sh digitalocean|vercel|railway|render NAME
-ssh -t root@SERVER /opt/countersign/connect.sh supabase NAME PROJECT_ID
-ssh -t root@SERVER /opt/countersign/connect.sh cloudflare NAME ZONE_ID
-ssh root@SERVER /opt/countersign/connect.sh googlecloud|firebase PROJECT < KEYFILE.json
-ssh -t root@SERVER /opt/countersign/connect.sh azure SUBSCRIPTION TENANT APP
-ssh -t root@SERVER /opt/countersign/connect.sh stripe|postgres|mysql|mongodb|heroku|terraform|slackworkspace|notion|hubspot NAME
-ssh -t root@SERVER /opt/countersign/connect.sh salesforce NAME ACME.my.salesforce.com
-ssh -t root@SERVER /opt/countersign/connect.sh razorpay NAME
-ssh -t root@SERVER /opt/countersign/connect.sh paypal NAME sandbox|live
-ssh -t root@SERVER /opt/countersign/connect.sh okta NAME ACME.okta.com
-ssh -t root@SERVER /opt/countersign/connect.sh entra TENANT APP
-ssh root@SERVER /opt/countersign/connect.sh googleworkspace NAME ADMIN_EMAIL < KEYFILE.json
-ssh -t root@SERVER /opt/countersign/connect.sh dockerhub ORGANISATION
-ssh -t root@SERVER /opt/countersign/connect.sh zohobooks ORGANISATION com|eu|in|com.au|jp
-ssh -t root@SERVER /opt/countersign/connect.sh xero NAME
-ssh -t root@SERVER /opt/countersign/connect.sh quickbooks COMPANY sandbox|live
-ssh -t root@SERVER /opt/countersign/connect.sh canva NAME
-ssh -t root@SERVER /opt/countersign/connect.sh gitlab NAME PROJECT_ID
-ssh -t root@SERVER /opt/countersign/connect.sh netlify NAME SITE_ID
-ssh root@SERVER /opt/countersign/connect.sh kubernetes NAME < KEY.json   # {"server","ca","token"}, see the guide
+./worlo-keys join --url https://DASHBOARD --code CODE
+~/.worlo-keys/bin/worlo-keys connect github OWNER/REPO
+~/.worlo-keys/bin/worlo-keys trust add --fingerprint FINGERPRINT --name NAME --groups approvers
+~/.worlo-keys/bin/worlo-keys list
+~/.worlo-keys/bin/worlo-keys remove NAME
 ```
 
-These follow each provider's API documentation and were tested against stand-ins, not real accounts. PostgreSQL, MySQL and MongoDB were tested on local PostgreSQL, MariaDB and MongoDB servers (`TEST_PG_URL`, `TEST_MYSQL_URL` and `TEST_MONGO_URL` name throwaway databases for `go test ./services/executor`). Guides are on the dashboard's Connect page. Supabase, Cloudflare and Railway connections reach one project, domain or environment. A GitLab or Netlify connection is limited to one project or site by the executor, although a Netlify key itself reaches the whole account. A DigitalOcean, Render, Heroku or Terraform key reaches everything its team or account can, and a Kubernetes key reaches every namespace. A Notion key reaches only the pages shared with it. Slack, HubSpot and Salesforce keys reach the whole workspace, account or organisation, within the scopes and the user you give them. Razorpay documents no way to limit a key, so treat one as full access. An Entra, Okta or Google Workspace key that may grant roles can make anyone an administrator, so the server that holds it needs the same care as an administrator account.
+`worlo-keys connect` lists what follows each provider's name. It tests a key before saving anything. Everything is in `~/.worlo-keys`, readable only by that user: settings and rules in `config.json`, keys in `keys`, and the identity, trusted approvers and used approvals in `data`. Rules changed by hand in `config.json` are kept and picked up at once. For AWS, leave out `credentials_file` to use the machine's own identity.
 
-QuickBooks and Canva replace their key at each sign-in. The executor keeps the newest one in
-`executor-data/signins`, so treat that folder as a secret, and connect again after restoring an old copy of it. `executor rules PROVIDER` prints the approval rules it starts with; rules already in `executor.json` are kept.
+A computer's protection status (page Computers) is off until that computer's user turns it on with the program's `health` command. It then reports the system version, and whether disk encryption, the firewall, the screen lock and automatic updates are on. The computer reports this itself, so it is a reminder and not proof.
 
-`connect.sh list` shows what is connected and `connect.sh remove NAME` disconnects it.
+That computer must be on and online for its operations to run. Use one where no coding agent runs: an agent working as the same user can read the keys.
 
-To do it by hand, edit `executor-config/executor.json`: add an account and a rule for each operation you want, then run `docker compose restart countersign-executor`.
+These follow each provider's API documentation and were tested against stand-ins, not real accounts. PostgreSQL, MySQL and MongoDB were tested on local PostgreSQL, MariaDB and MongoDB servers (`TEST_PG_URL`, `TEST_MYSQL_URL` and `TEST_MONGO_URL` name throwaway databases for `go test ./services/executor`). Guides are on the dashboard's Connect page. Supabase, Cloudflare and Railway connections reach one project, domain or environment. A GitLab or Netlify connection is limited to one project or site by the executor, although a Netlify key itself reaches the whole account. A DigitalOcean, Render, Heroku or Terraform key reaches everything its team or account can, and a Kubernetes key reaches every namespace. A Notion key reaches only the pages shared with it. Slack, HubSpot and Salesforce keys reach the whole workspace, account or organisation, within the scopes and the user you give them. Razorpay documents no way to limit a key, so treat one as full access. An Entra, Okta or Google Workspace key that may grant roles can make anyone an administrator, so the computer that holds it needs the same care as an administrator account. The same goes for an OpenAI or Claude admin key, which reaches the whole organisation, and a BambooHR key reaches every employee its owner can change.
 
-```json
-{
-  "accounts": {
-    "github:acme": {"provider": "github", "token_file": "/config/github.key", "repositories": ["acme/payments"]},
-    "aws:prod": {"provider": "aws", "account_id": "123456789012"}
-  },
-  "rules": {
-    "github.branch_protection.remove": {"min_approvals": 2, "groups": ["approvers"]},
-    "aws.s3.delete_bucket": {"min_approvals": 2, "groups": ["approvers"]}
-  }
-}
-```
-
-Files in `executor-config` must be readable by user 65532. For AWS, name a `credentials_file` holding `ID:SECRET`, or leave it out to use the machine's own identity, which is safer on an AWS server.
+QuickBooks and Canva replace their key at each sign-in. The newest one is in `~/.worlo-keys/data/signins`, so connect again after restoring an old copy of that folder.
 
 Before you rely on it, take the same permission away from everyone else. Otherwise the approval can simply be skipped.
 
@@ -118,4 +77,26 @@ If this system is down, nothing runs through it. Keep one sealed administrator l
 
 ## What sharing one server means
 
-The control server, approval page and executor are meant to be separate, so that breaking into one is not enough. On a single server, its root user controls all three. That is fine for practice and not for production credentials.
+The control server and the approval page share this server, so its root user controls both. That user could show approvers a false page, but cannot reach the keys, which are on the users' own computers. For stronger separation, run the approval page on a machine someone else administers.
+
+## Backups
+
+The `countersign-backup` container saves the database every day to `/opt/countersign/backups` and keeps the newest 14 copies. They are on the same disk as the database, so copy them to another machine too. `executor-data` and `executor-config` hold the practice executor's own key and settings, and are not in these copies.
+
+Restore one, after stopping everything that writes:
+
+```bash
+docker compose stop countersign-control countersign-executor
+```
+
+```bash
+docker compose exec -T countersign-db pg_restore -U countersign -d countersign --clean --if-exists < backups/FILE.dump
+```
+
+A restored copy holds older agent keys. Afterwards, open Agent safety and choose "Change every key" before anyone uses an agent. Otherwise an agent that renewed since the copy looks like a stolen one and is stopped.
+
+```bash
+docker compose up -d
+```
+
+`/status/` shows anyone whether the website, database, approval page and executor work.

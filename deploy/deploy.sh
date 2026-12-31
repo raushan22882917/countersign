@@ -10,19 +10,23 @@ ssh=(ssh -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=6
 out=dist; rm -rf "$out"; mkdir -p "$out"
 echo "building"
 (pnpm --filter @countersign/approver build >/dev/null) &  p1=$!
-(NEXT_TELEMETRY_DISABLED=1 pnpm --filter @countersign/dashboard build >/dev/null) & p2=$!
+(SITE_ORIGIN="https://$dashboard" NEXT_TELEMETRY_DISABLED=1 pnpm --filter @countersign/dashboard build >/dev/null) & p2=$!
 (CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$out/" ./services/...) & p3=$!
 for os in darwin linux; do for arch in arm64 amd64; do
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "$out/downloads/countersign-$os-$arch" ./services/cli
 done; done & p4=$!
-wait $p1; wait $p2; wait $p3; wait $p4
-(cd "$out/downloads" && shasum -a 256 countersign-* > SHA256SUMS && chmod 644 ./*)
+# The same executor, for people to run on their own computer, where their keys stay.
+for os in darwin linux; do for arch in arm64 amd64; do
+  CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "$out/downloads/worlo-keys-$os-$arch" ./services/executor
+done; done & p5=$!
+wait $p1; wait $p2; wait $p3; wait $p4; wait $p5
+(cd "$out/downloads" && shasum -a 256 countersign-* worlo-keys-* > SHA256SUMS && chmod 644 ./*)
 mv "$out/cli" "$out/countersign"
 cp -R policies "$out/policies"; cp -R apps/dashboard/out "$out/dashboard"; mv "$out/downloads" "$out/dashboard/downloads"; cp -R apps/approver/out "$out/approver"
-cp deploy/Dockerfile deploy/compose.yml deploy/connect-github.sh deploy/connect.sh "$out/"
+cp deploy/Dockerfile deploy/compose.yml deploy/connect.sh deploy/backup.sh "$out/"
 echo "copying"
 "${ssh[@]}" "$target" 'mkdir -p -m 700 /opt/countersign'
-rsync -e "${ssh[*]}" -az --delete --exclude .env --exclude 'executor-data' --exclude 'executor-config' --exclude demo.sh --exclude agent.token "$out/" "$target:/opt/countersign/"
+rsync -e "${ssh[*]}" -az --delete --exclude .env --exclude 'executor-data' --exclude 'executor-config' --exclude backups --exclude demo.sh --exclude agent.token "$out/" "$target:/opt/countersign/"
 echo "starting"
 "${ssh[@]}" "$target" bash -s -- "$dashboard" "$approver" "$edge" <<'R'
 set -euo pipefail
@@ -33,6 +37,7 @@ if [ ! -f .env ]; then
   printf 'POSTGRES_PASSWORD=%s\nDASHBOARD_HOST=%s\nAPPROVER_HOST=%s\nEDGE_NETWORK=%s\n' "$(openssl rand -hex 24)" "$1" "$2" "$3" > .env
 fi
 install -d -o 65532 -g 65532 -m 700 executor-data executor-config
+install -d -o root -g root -m 700 backups
 docker compose build -q
 docker compose up -d --wait countersign-db
 docker compose up -d countersign-control countersign-pages

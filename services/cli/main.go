@@ -27,7 +27,7 @@ const usage = `usage:
   countersign cancel ID
 
 Connect coding agents:
-  countersign setup [--url URL] [--dry-run] [--yes] [--new-token] [AGENT ...]
+  countersign setup [--url URL] [--code CODE] [--dry-run] [--yes] [--new-token] [AGENT ...]
   countersign check
   countersign remove [--dry-run] [--yes] [AGENT ...]
 
@@ -74,9 +74,24 @@ func main() {
 var agentName string
 
 func call(method, path string, in any) (map[string]any, error) {
+	out, refused, err := callOnce(method, path, in)
+	if refused == "" {
+		return out, err
+	}
+	// The token was stopped or is too old. A refused call did nothing, so it is safe to send again.
+	if again, e := renew(agentName, refused); e != nil {
+		return nil, e
+	} else if again {
+		out, _, err = callOnce(method, path, in)
+	}
+	return out, err
+}
+
+// callOnce also returns the token if the server did not accept it.
+func callOnce(method, path string, in any) (out map[string]any, refused string, err error) {
 	base, tok := credentials(agentName)
 	if base == "" || tok == "" {
-		return nil, errors.New("no token is saved for this agent; run `countersign setup`")
+		return nil, "", errors.New("no token is saved for this agent; run `countersign setup`")
 	}
 	var b []byte
 	if in != nil {
@@ -84,23 +99,25 @@ func call(method, path string, in any) (map[string]any, error) {
 	}
 	req, err := http.NewRequest(method, strings.TrimSuffix(base, "/")+path, bytes.NewReader(b))
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("User-Agent", "countersign ("+agentName+")") // lets the dashboard show which agents are set up
 	res, err := (&http.Client{Timeout: 40 * time.Second}).Do(req)
 	if err != nil {
-		return nil, errors.New("the control server could not be reached, so nothing was requested")
+		return nil, "", errors.New("the control server could not be reached, so nothing was requested")
 	}
 	defer res.Body.Close()
-	var out map[string]any
+	if res.StatusCode == http.StatusUnauthorized {
+		refused = tok
+	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&out); err != nil {
-		return nil, fmt.Errorf("the control server answered %d", res.StatusCode)
+		return nil, refused, fmt.Errorf("the control server answered %d", res.StatusCode)
 	}
 	if res.StatusCode >= 300 {
-		return nil, fmt.Errorf("%v", out["error"])
+		return nil, refused, fmt.Errorf("%v", out["error"])
 	}
-	return out, nil
+	return out, "", nil
 }
 
 func command(a []string) (string, error) {

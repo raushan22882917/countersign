@@ -32,13 +32,55 @@ const usage = `usage:
   executor check ACCOUNT                                 test one connected account
   executor trust list
   executor trust add --fingerprint F --name N --groups G  accept an approver's key
-  executor trust remove --fingerprint F`
+  executor trust remove --fingerprint F
+
+On your own computer the program is called worlo-keys. Your keys stay there:
+  worlo-keys join --url https://DASHBOARD --code CODE         register this computer
+  worlo-keys connect PROVIDER ...                             add a system, or slack
+  worlo-keys list                                             what is connected
+  worlo-keys remove NAME                                      disconnect one
+  worlo-keys health [on|off]                                  show or share if this computer is protected
+  worlo-keys gate                                             let bots use a key without having it
+  worlo-keys install                                          start in the background again
+  worlo-keys leave                                            stop on this computer`
 
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	dir, path := os.Getenv("DATA_DIR"), os.Getenv("CONFIG_FILE")
-	if dir == "" || path == "" || len(os.Args) < 2 {
+	if len(os.Args) < 2 {
+		return fmt.Errorf("%s", usage)
+	}
+	if dir == "" && path == "" {
+		h, err := openHome()
+		if err != nil {
+			return err
+		}
+		dir, path = h.data(), h.config()
+		switch os.Args[1] {
+		case "join":
+			return h.join(ctx, os.Args[2:])
+		case "connect":
+			return h.connect(ctx, os.Args[2:])
+		case "list":
+			return h.list()
+		case "remove":
+			return h.remove(ctx, os.Args[2:])
+		case "install":
+			return h.install(ctx)
+		case "health":
+			return h.healthCommand(ctx, os.Args[2:])
+		case "gate":
+			return h.gateCommand(ctx, os.Args[2:])
+		case "leave":
+			return h.leave(ctx)
+		case "run":
+			return h.run(ctx)
+		}
+		if _, err := os.Stat(path); err != nil && os.Args[1] != "rules" {
+			return fmt.Errorf("this computer has not joined yet\n%s", usage)
+		}
+	} else if dir == "" || path == "" {
 		return fmt.Errorf("set DATA_DIR and CONFIG_FILE\n%s", usage)
 	}
 	if os.Args[1] == "identity" {
@@ -125,8 +167,17 @@ func run() error {
 	return fmt.Errorf("%s", usage)
 }
 
-// printRules prints two approvals for what cannot be undone and one for the rest.
+// printRules prints the rules a provider starts with.
 func printRules(provider string) error {
+	out := startRules(provider)
+	if len(out) == 0 {
+		return fmt.Errorf("unknown provider %q", provider)
+	}
+	return json.NewEncoder(os.Stdout).Encode(out)
+}
+
+// startRules asks for two approvals for what cannot be undone and one for the rest.
+func startRules(provider string) map[string]core.Rule {
 	out := map[string]core.Rule{}
 	for t, op := range catalog.All {
 		if op.Provider == provider {
@@ -137,8 +188,5 @@ func printRules(provider string) error {
 			out[t] = core.Rule{MinApprovals: n, Groups: []string{"approvers"}}
 		}
 	}
-	if len(out) == 0 {
-		return fmt.Errorf("unknown provider %q", provider)
-	}
-	return json.NewEncoder(os.Stdout).Encode(out)
+	return out
 }

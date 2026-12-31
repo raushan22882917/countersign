@@ -269,7 +269,7 @@ func (p *PayPal) Execute(ctx context.Context, op string, a map[string]string) (s
 		}
 		return fmt.Sprintf("Refund %s of %s %s (%s)", out.ID, amount, m.Currency, orNone(strings.ToLower(out.Status))), nil
 	case "paypal.subscription.cancel":
-		if _, err := p.call(ctx, http.MethodPost, "/v1/billing/subscriptions/"+url.PathEscape(a["subscription"])+"/cancel", map[string]string{"reason": "Approved in Countersign"}, nil); err != nil {
+		if _, err := p.call(ctx, http.MethodPost, "/v1/billing/subscriptions/"+url.PathEscape(a["subscription"])+"/cancel", map[string]string{"reason": "Approved in Worlo"}, nil); err != nil {
 			return "", err
 		}
 		return "Subscription cancelled", nil

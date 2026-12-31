@@ -66,6 +66,10 @@ func (p paths) group(name, matcher string, extra obj) obj {
 	return obj{"matcher": matcher, "hooks": []any{h}}
 }
 
+func (p paths) kiro(name, matcher string) obj {
+	return obj{"name": name, "trigger": "PreToolUse", "matcher": matcher, "action": obj{"type": "command", "command": p.hookCommand("kiro")}}
+}
+
 func one(path string, s ...setting) file { return file{path: path, set: s} }
 
 var mcpServers = []string{"mcpServers", "countersign"}
@@ -75,10 +79,10 @@ var agents = []agent{
 	{name: "claude", title: "Claude Code", bins: []string{"claude"}, dirs: []string{".claude"}, ifHookFails: "blocks", claudeTools: true,
 		files: func(p paths) []file {
 			return []file{one(p.under("CLAUDE_CONFIG_DIR", ".claude", "settings.json"),
-				setting{[]string{"hooks", "PreToolUse"}, p.group("claude", "Bash|PowerShell", obj{"onFailure": "block"}), true})}
+				setting{[]string{"hooks", "PreToolUse"}, p.group("claude", "Bash|PowerShell|Read|Edit|Write|NotebookEdit|Grep|Glob", obj{"onFailure": "block"}), true})}
 		}},
 	{name: "codex", title: "Codex", bins: []string{"codex"}, dirs: []string{".codex"}, ifHookFails: "runs the command",
-		note: "Open Codex, type /hooks and trust the Countersign hook. Codex skips it until you do.",
+		note: "Open Codex, type /hooks and trust the countersign hook. Codex skips it until you do.",
 		files: func(p paths) []file {
 			return []file{
 				one(p.under("CODEX_HOME", ".codex", "hooks.json"), setting{[]string{"hooks", "PreToolUse"}, p.group("codex", "Bash", nil), true}),
@@ -88,13 +92,14 @@ var agents = []agent{
 		files: func(p paths) []file {
 			return []file{
 				one(p.under("", ".cursor", "hooks.json"), setting{[]string{"version"}, 1, false},
-					setting{[]string{"hooks", "beforeShellExecution"}, obj{"command": p.hookCommand("cursor"), "timeout": 10, "failClosed": true}, true}),
+					setting{[]string{"hooks", "beforeShellExecution"}, obj{"command": p.hookCommand("cursor"), "timeout": 10, "failClosed": true}, true},
+					setting{[]string{"hooks", "beforeReadFile"}, obj{"command": p.hookCommand("cursor"), "timeout": 10, "failClosed": true}, true}),
 				one(p.under("", ".cursor", "mcp.json"), setting{mcpServers, p.server("cursor", nil), false})}
 		}},
 	{name: "grok", title: "Grok Build", bins: []string{"grok"}, dirs: []string{".grok"}, ifHookFails: "blocks",
 		files: func(p paths) []file {
 			return []file{
-				{path: p.under("", ".grok", "hooks", "countersign.json"), whole: pretty(obj{"hooks": obj{"PreToolUse": []any{p.group("grok", "Bash", obj{"failClosed": true})}}})},
+				{path: p.under("", ".grok", "hooks", "countersign.json"), whole: pretty(obj{"hooks": obj{"PreToolUse": []any{p.group("grok", "Bash|Read|Edit|Write|Grep|read_file|search_replace|grep|list_dir", obj{"failClosed": true})}}})},
 				{path: p.under("", ".grok", "config.toml"), table: p.toml("grok")}}
 		}},
 	{name: "copilot", title: "GitHub Copilot CLI", bins: []string{"copilot"}, dirs: []string{".copilot"}, ifHookFails: "blocks, unless it times out",
@@ -107,19 +112,19 @@ var agents = []agent{
 	{name: "gemini", title: "Gemini CLI", bins: []string{"gemini"}, dirs: []string{".gemini/settings.json"}, ifHookFails: "runs the command",
 		files: func(p paths) []file {
 			return []file{one(p.under("", ".gemini", "settings.json"),
-				setting{[]string{"hooks", "BeforeTool"}, p.group("gemini", "run_shell_command", obj{"timeout": 10000, "name": "countersign"}), true},
+				setting{[]string{"hooks", "BeforeTool"}, p.group("gemini", "run_shell_command|read_file|read_many_files|write_file|replace|grep_search|glob|list_directory", obj{"timeout": 10000, "name": "countersign"}), true},
 				setting{mcpServers, p.server("gemini", nil), false})}
 		}},
 	{name: "antigravity", title: "Antigravity", bins: []string{"agy"}, dirs: []string{".gemini/antigravity", ".gemini/antigravity-ide", ".gemini/antigravity-cli"}, ifHookFails: "blocks",
 		files: func(p paths) []file {
 			return []file{
-				one(p.under("", ".gemini", "config", "hooks.json"), setting{[]string{"countersign"}, obj{"PreToolUse": []any{p.group("antigravity", "run_command", nil)}}, false}),
+				one(p.under("", ".gemini", "config", "hooks.json"), setting{[]string{"countersign"}, obj{"PreToolUse": []any{p.group("antigravity", "run_command|read_file|write_file|edit_file", nil)}}, false}),
 				one(p.under("", ".gemini", "config", "mcp_config.json"), setting{mcpServers, p.server("antigravity", nil), false})}
 		}},
 	{name: "devin", title: "Devin CLI and Windsurf", bins: []string{"devin", "windsurf"}, dirs: []string{".config/devin"}, ifHookFails: "runs the command",
 		files: func(p paths) []file {
 			return []file{
-				one(p.under("", ".config/devin", "config.json"), setting{[]string{"hooks", "PreToolUse"}, p.group("devin", "exec", nil), true}),
+				one(p.under("", ".config/devin", "config.json"), setting{[]string{"hooks", "PreToolUse"}, p.group("devin", "exec|read|write|edit|grep|glob", nil), true}),
 				one(p.under("", ".config/devin", "mcp_config.json"), setting{mcpServers, p.server("devin", nil), false})}
 		}},
 	{name: "opencode", title: "OpenCode", bins: []string{"opencode"}, dirs: []string{".config/opencode"}, ifHookFails: "blocks",
@@ -140,7 +145,7 @@ var agents = []agent{
 		files: func(p paths) []file {
 			return []file{
 				{path: p.under("", ".kiro", "hooks", "countersign.json"), whole: pretty(obj{"version": "v1", "hooks": []any{
-					obj{"name": "countersign", "trigger": "PreToolUse", "matcher": "shell", "action": obj{"type": "command", "command": p.hookCommand("kiro")}}}})},
+					p.kiro("countersign", "shell"), p.kiro("countersign-read", "read"), p.kiro("countersign-write", "write")}})},
 				one(p.under("", ".kiro", "settings", "mcp.json"), setting{mcpServers, p.server("kiro", nil), false})}
 		}},
 }
@@ -150,7 +155,7 @@ import { spawnSync } from "node:child_process";
 const bin = BIN;
 export const Countersign = async () => ({
   "tool.execute.before": async (input, output) => {
-    if (input.tool !== "bash" && input.tool !== "shell") return;
+    if (!["bash", "shell", "read", "write", "edit", "grep", "glob", "list"].includes(input.tool)) return;
     const r = spawnSync(bin, ["hook", "--agent", "opencode"], {
       input: JSON.stringify({ tool_name: input.tool, tool_input: output.args }), encoding: "utf8", timeout: 10000 });
     if (r.status !== 0) throw new Error((r.stderr || "").trim() || "Blocked by Countersign: the hook could not run.");

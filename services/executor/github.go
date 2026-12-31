@@ -48,6 +48,10 @@ func (g *GitHub) Inspect(ctx context.Context, op string, p map[string]string) (m
 		ID         int64  `json:"id"`
 		FullName   string `json:"full_name"`
 		Visibility string `json:"visibility"`
+		Private    bool   `json:"private"`
+		Branch     string `json:"default_branch"`
+		Pushed     string `json:"pushed_at"`
+		Archived   bool   `json:"archived"`
 	}
 	if _, err := g.call(ctx, "GET", repoPath(p), nil, &repo); err != nil {
 		return nil, fmt.Errorf("repository: %w", err)
@@ -55,6 +59,11 @@ func (g *GitHub) Inspect(ctx context.Context, op string, p map[string]string) (m
 	// The numeric ID changes if the name is reused for a different repository.
 	f := map[string]string{"Repository": repo.FullName, "Repository ID": fmt.Sprint(repo.ID), "Visibility": repo.Visibility}
 	switch op {
+	case "github.repository.delete", "github.repository.make_public":
+		if op == "github.repository.make_public" && !repo.Private {
+			return nil, errors.New("the repository is already public")
+		}
+		f["Main branch"], f["Last push"], f["Archived"] = none(repo.Branch), none(repo.Pushed), map[bool]string{true: "yes", false: "no"}[repo.Archived]
 	case "github.branch_protection.remove":
 		var b struct {
 			Reviews *struct {
@@ -80,7 +89,7 @@ func (g *GitHub) Inspect(ctx context.Context, op string, p map[string]string) (m
 		if b.Admins.Enabled {
 			f["Applies to admins"] = "yes"
 		}
-	case "github.repository.add_admin":
+	case "github.repository.add_admin", "github.repository.remove_collaborator":
 		var u struct {
 			ID   int64  `json:"id"`
 			Type string `json:"type"`
@@ -96,6 +105,9 @@ func (g *GitHub) Inspect(ctx context.Context, op string, p map[string]string) (m
 			perm.Permission = "none"
 		} else if err != nil {
 			return nil, fmt.Errorf("current access: %w", err)
+		}
+		if op == "github.repository.remove_collaborator" && (status == 404 || perm.Permission == "none") {
+			return nil, errors.New("this person has no access to the repository")
 		}
 		f["User ID"], f["Current access"] = fmt.Sprint(u.ID), perm.Permission
 	default:
@@ -118,6 +130,30 @@ func (g *GitHub) Execute(ctx context.Context, op string, p map[string]string) (s
 			return "Invitation sent; access starts when it is accepted", nil
 		}
 		return "Admin access granted", err
+	case "github.repository.remove_collaborator":
+		_, err := g.call(ctx, "DELETE", repoPath(p)+"/collaborators/"+url.PathEscape(p["username"]), nil, nil)
+		return "Access removed", err
+	case "github.repository.delete":
+		_, err := g.call(ctx, "DELETE", repoPath(p), nil, nil)
+		return "Repository deleted", err
+	case "github.repository.make_public":
+		var now struct {
+			Private *bool `json:"private"`
+		}
+		if _, err := g.call(ctx, "PATCH", repoPath(p), map[string]bool{"private": false}, &now); err != nil {
+			return "", err
+		}
+		if now.Private == nil || *now.Private {
+			return "", fmt.Errorf("%w: GitHub did not confirm the change", errUnknown)
+		}
+		return "Repository is now public", nil
 	}
 	return "", errors.New("operation not supported")
+}
+
+func none(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
 }

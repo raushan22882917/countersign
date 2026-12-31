@@ -1,21 +1,21 @@
 "use client";
 import { catalog, providers } from "@countersign/web/catalog";
 import Link from "next/link";
+import { SystemLogo, placeOf } from "../system";
 import { Loading, useApi, when, type Executor } from "../lib";
 
 export default function Systems() {
   const { data, error } = useApi<{ executors: Executor[] }>("/v1/catalog", 10_000);
   return <>
-    <p><Link href="/connect/">All connections</Link></p>
-    <div className="head"><h1>What the executor can run</h1></div>
-    <p>An operation is only blocked for real if nobody holds another credential that can do it. Countersign cannot check that for you yet, so every real system shows as not tested.</p>
-    {!data ? <Loading error={error} /> : !data.executors.length ? <div className="block"><h2>No executors</h2><p>Add one with the steps in the README.</p></div> :
+    <div className="head"><h1>Protected actions</h1></div>
+    <p>These actions need a yes before they happen. <Link href="/connect/">Connect another app</Link> to protect more.</p>
+    <details className="fold"><summary>What this does not stop</summary><p>Someone who can sign in to the app itself, or has another key for it, can still do these things there. Worlo cannot check that for you, so remove access that people and agents do not need.</p></details>
+    {!data ? <Loading error={error} /> : !data.executors.length ? <div className="block"><h2>Nothing can run yet</h2><p>Set up the computer that holds your keys.</p><Link className="button" href="/connect/computer/">Your computer</Link></div> :
       data.executors.map((e) => <section key={e.id}>
-        <h2>{e.name} · <span className={e.online ? "green" : "red"}>{e.online ? "Connected" : `Offline since ${when(e.last_seen_at)}`}</span></h2>
-        <p className="quiet">{e.trusted_keys} trusted approver {e.trusted_keys === 1 ? "key" : "keys"} · version {e.version}</p>
-        <div className="scroll"><table><thead><tr><th>Operation</th><th>System</th><th>Account</th><th>Other ways in</th></tr></thead><tbody>
-          {Object.entries(e.accounts).flatMap(([a, ts]) => ts.map((t) => <tr key={a + t}><td>{catalog[t]?.title ?? t}</td><td>{providers[catalog[t]?.provider ?? ""]}</td><td>{a}</td>
-            <td>{catalog[t]?.provider === "sandbox" ? <span className="quiet">Practice only</span> : <span className="amber">Not tested</span>}</td></tr>))}
+        <h2>{e.own ? e.name : "Practice"} · <span className={e.online ? "green" : "red"}>{e.online ? "On" : `Off since ${when(e.last_seen_at)}`}</span></h2>
+        {e.own && !Object.keys(e.accounts).length && <p>Nothing is connected on this computer yet. <Link href="/connect/">Choose an app</Link>.</p>}
+        <div className="scroll" hidden={!Object.keys(e.accounts).length}><table className="stack"><thead><tr><th>Action</th><th>App</th><th>Account</th></tr></thead><tbody>
+          {Object.entries(e.accounts).flatMap(([a, ts]) => ts.map((t) => <tr key={a + t}><td className="full"><strong>{catalog[t]?.title ?? t}</strong></td><td><Link className="named" href={`/system/?id=${catalog[t]?.provider ?? "sandbox"}`}><SystemLogo id={catalog[t]?.provider ?? "sandbox"} size={20} />{providers[catalog[t]?.provider ?? ""]}</Link></td><td>{placeOf(a)}</td></tr>))}
         </tbody></table></div></section>)}
   </>;
 }

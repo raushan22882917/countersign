@@ -32,7 +32,7 @@ func openProvider(c AccountCfg, dir string) (Provider, error) {
 		if len(c.Repositories) == 0 {
 			return nil, errors.New("a GitHub account needs a list of repositories")
 		}
-		return newGitHub("https://api.github.com", c.TokenFile, c.Repositories), nil
+		return newGitHub(githubBase, c.TokenFile, c.Repositories), nil
 	case "aws":
 		return newAWS(c.AccountID, c.CredentialsFile)
 	case "stripe":
@@ -59,6 +59,12 @@ func openProvider(c AccountCfg, dir string) (Provider, error) {
 		return newQuickBooks(c, dir)
 	case "canva":
 		return newCanva(c, dir)
+	case "openai":
+		return newOpenAI(c)
+	case "anthropic":
+		return newAnthropic(c)
+	case "bamboohr":
+		return newBambooHR(c)
 	case "razorpay":
 		return newRazorpay("https://api.razorpay.com", c)
 	case "paypal":

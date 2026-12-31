@@ -230,7 +230,7 @@ func (w *Workspace) Inspect(ctx context.Context, op string, p map[string]string)
 		return nil, errors.New("operation not supported")
 	}
 	if op != "googleworkspace.user.make_admin" && strings.EqualFold(p["email"], w.admin) {
-		return nil, errors.New("Countersign acts as this administrator, so it cannot remove them")
+		return nil, errors.New("Worlo acts as this administrator, so it cannot remove them")
 	}
 	u, err := w.user(ctx, p["email"])
 	if err != nil {
@@ -254,7 +254,7 @@ func (w *Workspace) Inspect(ctx context.Context, op string, p map[string]string)
 func (w *Workspace) Execute(ctx context.Context, op string, p map[string]string) (string, error) {
 	// The permanent ID, so that a renamed address cannot point at someone else.
 	if op != "googleworkspace.user.make_admin" && strings.EqualFold(p["email"], w.admin) {
-		return "", errors.New("Countersign acts as this administrator, so it cannot remove them")
+		return "", errors.New("Worlo acts as this administrator, so it cannot remove them")
 	}
 	u, err := w.user(ctx, p["email"])
 	if err != nil {

@@ -102,3 +102,11 @@ func takeLock(ctx context.Context, f *os.File) error {
 		}
 	}
 }
+
+// forgetSignIn deletes what grew from a key that is no longer used.
+func forgetSignIn(dir, key string) {
+	sum := sha256.Sum256([]byte(key))
+	path := filepath.Join(dir, "signins", hex.EncodeToString(sum[:])+".json")
+	os.Remove(path)
+	os.Remove(path + ".lock")
+}

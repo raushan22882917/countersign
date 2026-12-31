@@ -28,7 +28,8 @@ type service struct {
 
 type restOp struct {
 	read         string
-	one          bool // read is a search that must find exactly one item; {id} is then its ID
+	only         string // a parameter of this operation that must equal the scope
+	one          bool   // read is a search that must find exactly one item; {id} is then its ID
 	facts        []fact
 	contents     string // a list of what the target holds, shown as one more fact
 	method, path string // path is read's if empty
@@ -90,7 +91,7 @@ var services = map[string]service{
 	}},
 	// A Netlify key reaches the whole account, so each connection names one site.
 	"netlify": {title: "Netlify", base: "https://api.netlify.com/api/v1", scope: regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`), only: "site_id", check: []string{"/sites/{scope}"}, ops: map[string]restOp{
-		"netlify.site.disable": {read: "/sites/{site_id}", facts: netlifySite, method: "PUT", path: "/sites/{site_id}/disable?reason=Approved%20in%20Countersign", done: "Site turned off"},
+		"netlify.site.disable": {read: "/sites/{site_id}", facts: netlifySite, method: "PUT", path: "/sites/{site_id}/disable?reason=Approved%20in%20Worlo", done: "Site turned off"},
 		"netlify.site.delete":  {read: "/sites/{site_id}", facts: netlifySite, method: "DELETE", done: "Site deleted"},
 	}},
 	"heroku": {title: "Heroku", base: "https://api.heroku.com", headers: map[string]string{"Accept": "application/vnd.heroku+json; version=3"}, check: []string{"/apps"}, ops: map[string]restOp{
@@ -107,6 +108,8 @@ var services = map[string]service{
 	"cloudflare": {title: "Cloudflare", base: "https://api.cloudflare.com/client/v4", scope: regexp.MustCompile(`^[0-9a-f]{32}$`), check: []string{"/zones/{scope}/dns_records?per_page=1"}, ops: map[string]restOp{
 		"cloudflare.dns_record.delete": {read: "/zones/{scope}/dns_records?type={type}&name.exact={name}&per_page=5", one: true, method: "DELETE", path: "/zones/{scope}/dns_records/{id}", confirm: "result.id", done: "DNS record deleted",
 			facts: []fact{{"Name", "name"}, {"Type", "type"}, {"Points to", "content"}, {"Priority", "priority"}, {"Proxied", "proxied"}, {"TTL", "ttl"}, {"Record ID", "id"}}},
+		"cloudflare.zone.delete": {read: "/zones/{zone_id}", only: "zone_id", method: "DELETE", confirm: "result.id", done: "Domain removed from Cloudflare",
+			facts: []fact{{"Domain", "result.name"}, {"Status", "result.status"}, {"Account", "result.account.name"}, {"Added", "result.created_on"}}},
 	}},
 }
 
@@ -172,6 +175,9 @@ func (r *REST) op(name string, p map[string]string) (restOp, error) {
 	}
 	if r.s.only != "" && p[r.s.only] != r.scope {
 		return o, fmt.Errorf("%s is not connected to this account", p[r.s.only])
+	}
+	if o.only != "" && p[o.only] != r.scope {
+		return o, fmt.Errorf("%s is not connected to this account", p[o.only])
 	}
 	return o, nil
 }
