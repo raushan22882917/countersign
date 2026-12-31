@@ -434,5 +434,100 @@
     "parameters": [
       {"name": "contact_id", "label": "Contact ID", "pattern": "^[1-9][0-9]{0,18}$", "example": "512"}
     ]
+  },
+  "razorpay.payment.refund": {
+    "version": 1, "provider": "razorpay", "title": "Refund a Razorpay payment", "reversible": false,
+    "effect": "Sends this amount back to the customer. A refund cannot be taken back.",
+    "parameters": [
+      {"name": "payment", "label": "Payment ID", "pattern": "^pay_[A-Za-z0-9]{14}$", "example": "pay_29QQoUBi66xm2f"},
+      {"name": "amount", "label": "Amount", "pattern": "^(0|[1-9][0-9]{0,8})(\\.[0-9]{1,3})?$", "example": "12.50"}
+    ]
+  },
+  "razorpay.subscription.cancel": {
+    "version": 1, "provider": "razorpay", "title": "Cancel a Razorpay subscription", "reversible": false,
+    "effect": "Ends the subscription now. It cannot be started again, so the customer would have to subscribe anew.",
+    "parameters": [
+      {"name": "subscription", "label": "Subscription ID", "pattern": "^sub_[A-Za-z0-9]{14}$", "example": "sub_00000000000001"}
+    ]
+  },
+  "paypal.payment.refund": {
+    "version": 1, "provider": "paypal", "title": "Refund a PayPal payment", "reversible": false,
+    "effect": "Sends this amount back to the customer. A refund cannot be taken back.",
+    "parameters": [
+      {"name": "capture", "label": "Capture ID", "pattern": "^[A-Z0-9]{17}$", "example": "2GG279541U471931P"},
+      {"name": "amount", "label": "Amount", "pattern": "^(0|[1-9][0-9]{0,8})(\\.[0-9]{1,3})?$", "example": "12.50"}
+    ]
+  },
+  "paypal.subscription.cancel": {
+    "version": 1, "provider": "paypal", "title": "Cancel a PayPal subscription", "reversible": false,
+    "effect": "Ends the subscription now. It cannot be started again, so the customer would have to subscribe anew.",
+    "parameters": [
+      {"name": "subscription", "label": "Subscription ID", "pattern": "^I-[A-Z0-9]{10,14}$", "example": "I-BW452GLLEP1G"}
+    ]
+  },
+  "okta.user.suspend": {
+    "version": 1, "provider": "okta", "title": "Suspend an Okta user", "reversible": true,
+    "effect": "The person cannot sign in until someone unsuspends them. They keep their groups and apps.",
+    "parameters": [
+      {"name": "user_id", "label": "User ID", "pattern": "^00u[A-Za-z0-9]{17}$", "example": "00ub0oNGTSWTBKOLGLNR"}
+    ]
+  },
+  "okta.user.deactivate": {
+    "version": 1, "provider": "okta", "title": "Deactivate an Okta user", "reversible": false,
+    "effect": "Removes the person from all their apps, which may delete their email or files there. Okta says this cannot be recovered.",
+    "parameters": [
+      {"name": "user_id", "label": "User ID", "pattern": "^00u[A-Za-z0-9]{17}$", "example": "00ub0oNGTSWTBKOLGLNR"}
+    ]
+  },
+  "okta.user.grant_role": {
+    "version": 1, "provider": "okta", "title": "Make someone an Okta administrator", "reversible": true,
+    "effect": "Gives this person an administrator role until someone removes it.",
+    "parameters": [
+      {"name": "user_id", "label": "User ID", "pattern": "^00u[A-Za-z0-9]{17}$", "example": "00ub0oNGTSWTBKOLGLNR"},
+      {"name": "role", "label": "Role", "pattern": "^(SUPER_ADMIN|ORG_ADMIN|APP_ADMIN|USER_ADMIN|GROUP_MEMBERSHIP_ADMIN|HELP_DESK_ADMIN|API_ACCESS_MANAGEMENT_ADMIN|REPORT_ADMIN|READ_ONLY_ADMIN)$", "example": "HELP_DESK_ADMIN"}
+    ]
+  },
+  "entra.user.disable": {
+    "version": 1, "provider": "entra", "title": "Block a Microsoft Entra user", "reversible": true,
+    "effect": "The person cannot sign in to Microsoft 365 and connected apps until someone unblocks them. Sessions already open may last a while.",
+    "parameters": [
+      {"name": "user_id", "label": "Object ID of the user", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", "example": "87d349ed-44d7-43e1-9a83-5f2406dee5bd"}
+    ]
+  },
+  "entra.user.delete": {
+    "version": 1, "provider": "entra", "title": "Delete a Microsoft Entra user", "reversible": false,
+    "effect": "Deletes the user with their mailbox and licences. An administrator can restore them for 30 days.",
+    "parameters": [
+      {"name": "user_id", "label": "Object ID of the user", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", "example": "87d349ed-44d7-43e1-9a83-5f2406dee5bd"}
+    ]
+  },
+  "entra.role.grant": {
+    "version": 1, "provider": "entra", "title": "Give someone a Microsoft Entra role", "reversible": true,
+    "effect": "Gives this person the role for the whole directory until someone removes it.",
+    "parameters": [
+      {"name": "user_id", "label": "Object ID of the user", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", "example": "87d349ed-44d7-43e1-9a83-5f2406dee5bd"},
+      {"name": "role_id", "label": "Role ID", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", "example": "fe930be7-5e62-47db-91af-98c3a49a38b1"}
+    ]
+  },
+  "googleworkspace.user.suspend": {
+    "version": 1, "provider": "googleworkspace", "title": "Suspend a Google Workspace user", "reversible": true,
+    "effect": "The person cannot sign in until an administrator restores them. Their mail and files stay.",
+    "parameters": [
+      {"name": "email", "label": "User’s main email", "pattern": "^[a-z0-9._+-]{1,64}@[a-z0-9-]{1,63}(\\.[a-z0-9-]{1,63}){1,5}$", "example": "sam@acme.example"}
+    ]
+  },
+  "googleworkspace.user.delete": {
+    "version": 1, "provider": "googleworkspace", "title": "Delete a Google Workspace user", "reversible": false,
+    "effect": "Deletes the user with their mail and files. Move anything you need to someone else first.",
+    "parameters": [
+      {"name": "email", "label": "User’s main email", "pattern": "^[a-z0-9._+-]{1,64}@[a-z0-9-]{1,63}(\\.[a-z0-9-]{1,63}){1,5}$", "example": "sam@acme.example"}
+    ]
+  },
+  "googleworkspace.user.make_admin": {
+    "version": 1, "provider": "googleworkspace", "title": "Make someone a Google Workspace super administrator", "reversible": true,
+    "effect": "Gives this person full control of the whole Google Workspace until someone removes it.",
+    "parameters": [
+      {"name": "email", "label": "User’s main email", "pattern": "^[a-z0-9._+-]{1,64}@[a-z0-9-]{1,63}(\\.[a-z0-9-]{1,63}){1,5}$", "example": "sam@acme.example"}
+    ]
   }
 }

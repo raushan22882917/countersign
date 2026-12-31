@@ -20,6 +20,7 @@ type client struct {
 	name, base, tokenFile string
 	headers               map[string]string
 	keyHeader             string                                                // where the key goes, if not in Authorization
+	scheme                string                                                // the word before the key, "Bearer" if empty
 	auth                  func(ctx context.Context, key string) (string, error) // turns the key into a short-lived one
 	http                  *http.Client
 }
@@ -32,6 +33,14 @@ func newClient(name, base, tokenFile string, headers map[string]string) *client 
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
+func (c *client) key() (string, error) {
+	b, err := os.ReadFile(c.tokenFile)
+	if err != nil {
+		return "", fmt.Errorf("the %s key file cannot be read", c.name)
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
 // call sends one request, once. change says whether it may alter something: then
 // anything but a clear refusal is an unknown outcome.
 func (c *client) call(ctx context.Context, method, path string, in, out any) (int, error) {
@@ -39,9 +48,9 @@ func (c *client) call(ctx context.Context, method, path string, in, out any) (in
 }
 
 func (c *client) send(ctx context.Context, method, path string, in, out any, change bool) (int, error) {
-	tok, err := os.ReadFile(c.tokenFile)
+	key, err := c.key()
 	if err != nil {
-		return 0, fmt.Errorf("the %s key file cannot be read", c.name)
+		return 0, err
 	}
 	var body io.Reader
 	kind := "application/json"
@@ -64,7 +73,6 @@ func (c *client) send(ctx context.Context, method, path string, in, out any, cha
 	if in != nil {
 		req.Header.Set("Content-Type", kind)
 	}
-	key := strings.TrimSpace(string(tok))
 	if c.auth != nil {
 		// Signing in changes nothing, so a failure here is a plain failure.
 		if key, err = c.auth(ctx, key); err != nil {
@@ -74,7 +82,11 @@ func (c *client) send(ctx context.Context, method, path string, in, out any, cha
 	if c.keyHeader != "" {
 		req.Header.Set(c.keyHeader, key)
 	} else {
-		req.Header.Set("Authorization", "Bearer "+key)
+		scheme := c.scheme
+		if scheme == "" {
+			scheme = "Bearer"
+		}
+		req.Header.Set("Authorization", scheme+" "+key)
 	}
 	res, err := c.http.Do(req)
 	if err != nil {

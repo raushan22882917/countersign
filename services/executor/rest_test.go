@@ -44,7 +44,7 @@ func TestCatalogMatchesProviders(t *testing.T) {
 		if _, err := catalog.Validate(op, example); err != nil {
 			t.Error(op, "has an example that is not valid:", err)
 		}
-		own := map[string]bool{"sandbox": true, "github": true, "aws": true, "kubernetes": true, "mongodb": true, "terraform": true, "slackworkspace": true, "notion": true, "salesforce": true}
+		own := map[string]bool{"sandbox": true, "github": true, "aws": true, "kubernetes": true, "mongodb": true, "terraform": true, "slackworkspace": true, "notion": true, "salesforce": true, "razorpay": true, "paypal": true, "okta": true, "entra": true, "googleworkspace": true}
 		if !own[c.Provider] && !have[op] {
 			t.Error(op, "is not implemented")
 		}

@@ -49,6 +49,16 @@ func openProvider(c AccountCfg, dir string) (Provider, error) {
 		return newNotion("https://api.notion.com", c)
 	case "salesforce":
 		return newSalesforce(c)
+	case "razorpay":
+		return newRazorpay("https://api.razorpay.com", c)
+	case "paypal":
+		return newPayPal(c)
+	case "okta":
+		return newOkta(c)
+	case "entra":
+		return newEntra(c)
+	case "googleworkspace":
+		return newWorkspace(c)
 	case "terraform":
 		return newTerraform("https://app.terraform.io/api/v2", c)
 	case "railway":

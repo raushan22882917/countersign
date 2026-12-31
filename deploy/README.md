@@ -71,12 +71,17 @@ ssh root@SERVER /opt/countersign/connect.sh googlecloud|firebase PROJECT < KEYFI
 ssh -t root@SERVER /opt/countersign/connect.sh azure SUBSCRIPTION TENANT APP
 ssh -t root@SERVER /opt/countersign/connect.sh stripe|postgres|mysql|mongodb|heroku|terraform|slackworkspace|notion|hubspot NAME
 ssh -t root@SERVER /opt/countersign/connect.sh salesforce NAME ACME.my.salesforce.com
+ssh -t root@SERVER /opt/countersign/connect.sh razorpay NAME
+ssh -t root@SERVER /opt/countersign/connect.sh paypal NAME sandbox|live
+ssh -t root@SERVER /opt/countersign/connect.sh okta NAME ACME.okta.com
+ssh -t root@SERVER /opt/countersign/connect.sh entra TENANT APP
+ssh root@SERVER /opt/countersign/connect.sh googleworkspace NAME ADMIN_EMAIL < KEYFILE.json
 ssh -t root@SERVER /opt/countersign/connect.sh gitlab NAME PROJECT_ID
 ssh -t root@SERVER /opt/countersign/connect.sh netlify NAME SITE_ID
 ssh root@SERVER /opt/countersign/connect.sh kubernetes NAME < KEY.json   # {"server","ca","token"}, see the guide
 ```
 
-These follow each provider's API documentation and were tested against stand-ins, not real accounts. PostgreSQL, MySQL and MongoDB were tested on local PostgreSQL, MariaDB and MongoDB servers (`TEST_PG_URL`, `TEST_MYSQL_URL` and `TEST_MONGO_URL` name throwaway databases for `go test ./services/executor`). Guides are on the dashboard's Connect page. Supabase, Cloudflare and Railway connections reach one project, domain or environment. A GitLab or Netlify connection is limited to one project or site by the executor, although a Netlify key itself reaches the whole account. A DigitalOcean, Render, Heroku or Terraform key reaches everything its team or account can, and a Kubernetes key reaches every namespace. A Notion key reaches only the pages shared with it. Slack, HubSpot and Salesforce keys reach the whole workspace, account or organisation, within the scopes and the user you give them. `executor rules PROVIDER` prints the approval rules it starts with; rules already in `executor.json` are kept.
+These follow each provider's API documentation and were tested against stand-ins, not real accounts. PostgreSQL, MySQL and MongoDB were tested on local PostgreSQL, MariaDB and MongoDB servers (`TEST_PG_URL`, `TEST_MYSQL_URL` and `TEST_MONGO_URL` name throwaway databases for `go test ./services/executor`). Guides are on the dashboard's Connect page. Supabase, Cloudflare and Railway connections reach one project, domain or environment. A GitLab or Netlify connection is limited to one project or site by the executor, although a Netlify key itself reaches the whole account. A DigitalOcean, Render, Heroku or Terraform key reaches everything its team or account can, and a Kubernetes key reaches every namespace. A Notion key reaches only the pages shared with it. Slack, HubSpot and Salesforce keys reach the whole workspace, account or organisation, within the scopes and the user you give them. Razorpay documents no way to limit a key, so treat one as full access. An Entra, Okta or Google Workspace key that may grant roles can make anyone an administrator, so the server that holds it needs the same care as an administrator account. `executor rules PROVIDER` prints the approval rules it starts with; rules already in `executor.json` are kept.
 
 `connect.sh list` shows what is connected and `connect.sh remove NAME` disconnects it.
 

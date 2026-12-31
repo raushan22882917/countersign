@@ -68,6 +68,11 @@ func fetchToken(ctx context.Context, h *http.Client, name, address string, form 
 // googleAuth signs in with a service account's key file. The address is fixed,
 // whatever the file says.
 func googleAuth(h *http.Client) func(context.Context, string) (string, error) {
+	return googleSignIn(h, "https://www.googleapis.com/auth/cloud-platform", "")
+}
+
+// googleSignIn asks for one scope, and acts as a person if "as" names one.
+func googleSignIn(h *http.Client, scope, as string) func(context.Context, string) (string, error) {
 	const address = "https://oauth2.googleapis.com/token"
 	s := &signIn{}
 	return func(ctx context.Context, key string) (string, error) {
@@ -95,8 +100,12 @@ func googleAuth(h *http.Client) func(context.Context, string) (string, error) {
 				return base64.RawURLEncoding.EncodeToString(b)
 			}
 			now := time.Now().Unix()
+			claims := map[string]any{"iss": k.Email, "scope": scope, "aud": address, "iat": now, "exp": now + 3600}
+			if as != "" {
+				claims["sub"] = as
+			}
 			text := part(map[string]string{"alg": "RS256", "typ": "JWT", "kid": k.ID}) + "." +
-				part(map[string]any{"iss": k.Email, "scope": "https://www.googleapis.com/auth/cloud-platform", "aud": address, "iat": now, "exp": now + 3600})
+				part(claims)
 			sum := sha256.Sum256([]byte(text))
 			sig, err := rsa.SignPKCS1v15(rand.Reader, private, crypto.SHA256, sum[:])
 			if err != nil {
@@ -112,6 +121,10 @@ var azureKey = regexp.MustCompile(`^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}
 
 // azureAuth signs in with one line, TENANT:APP:SECRET.
 func azureAuth(h *http.Client) func(context.Context, string) (string, error) {
+	return azureSignIn(h, "https://management.azure.com/.default")
+}
+
+func azureSignIn(h *http.Client, scope string) func(context.Context, string) (string, error) {
 	s := &signIn{}
 	return func(ctx context.Context, key string) (string, error) {
 		m := azureKey.FindStringSubmatch(key)
@@ -120,7 +133,7 @@ func azureAuth(h *http.Client) func(context.Context, string) (string, error) {
 		}
 		return s.get(key, func() (string, int, error) {
 			return fetchToken(ctx, h, "Azure", "https://login.microsoftonline.com/"+m[1]+"/oauth2/v2.0/token",
-				url.Values{"grant_type": {"client_credentials"}, "client_id": {m[2]}, "client_secret": {m[3]}, "scope": {"https://management.azure.com/.default"}})
+				url.Values{"grant_type": {"client_credentials"}, "client_id": {m[2]}, "client_secret": {m[3]}, "scope": {scope}})
 		})
 	}
 }

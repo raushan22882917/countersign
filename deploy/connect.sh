@@ -9,6 +9,11 @@
 #   ./connect.sh gitlab NAME PROJECT_ID
 #   ./connect.sh netlify NAME SITE_ID
 #   ./connect.sh salesforce NAME ACME.my.salesforce.com
+#   ./connect.sh okta NAME ACME.okta.com
+#   ./connect.sh razorpay NAME
+#   ./connect.sh paypal NAME sandbox|live
+#   ./connect.sh entra TENANT APP
+#   ./connect.sh googleworkspace NAME ADMIN_EMAIL < KEYFILE.json
 #   ./connect.sh googlecloud|firebase PROJECT < KEYFILE.json
 #   ./connect.sh azure SUBSCRIPTION TENANT APP
 #   ./connect.sh stripe|postgres|mysql|mongodb NAME
@@ -24,7 +29,7 @@ github=${GITHUB_API:-https://api.github.com} slack=${SLACK_API:-https://hooks.sl
 conf=executor-config/executor.json
 tmp=$(mktemp -d); trap 'rm -rf "${tmp:?}"' EXIT
 stop() { echo "$1 Nothing was changed." >&2; exit 1; }
-usage() { sed -n '3,18p' "$0" | sed 's/^#   //'; exit 2; }
+usage() { sed -n '3,23p' "$0" | sed 's/^#   //'; exit 2; }
 ask() { printf '%s (it stays hidden): ' "$1" >&2; read -rs REPLY || true; echo >&2; REPLY=$(tr -d '[:space:]' <<<"$REPLY"); }
 know() { # sets $rules to the approval rules provider $1 starts with
   rules=$(docker compose run --rm --no-deps -T countersign-executor rules "$1" </dev/null 2>/dev/null) && jq -e 'length > 0' >/dev/null 2>&1 <<<"$rules" || stop "The executor does not know $1. Update it first."
@@ -41,6 +46,10 @@ online() { # waits until the control server has heard about account $1 (or that 
     sleep 2
   done
   return 1
+}
+service_key() { # reads a Google service account key file into $tmp/key
+  head -c 20000 | jq -ce 'select(.type == "service_account" and (.private_key | type) == "string" and (.client_email | type) == "string")
+    | {type, private_key_id, private_key, client_email}' > "$tmp/key" 2>/dev/null || stop "That is not a service account key file."
 }
 # connect ACCOUNT KEYFILE FILTER [jq arguments]: saves $tmp/key and the new settings, then tests them.
 connect() {
@@ -92,11 +101,12 @@ aws)
     | .rules["aws.iam.attach_role_policy"] //= {min_approvals: 1, groups: ["approvers"]}
     | .rules["aws.s3.delete_bucket"] //= {min_approvals: 2, groups: ["approvers"]}
     | .rules["aws.rds.delete_db_instance"] //= {min_approvals: 2, groups: ["approvers"]}' --arg i "$id" ;;
-digitalocean|vercel|railway|render|supabase|cloudflare|gitlab|netlify|heroku|terraform|slackworkspace|notion|hubspot)
+digitalocean|vercel|railway|render|supabase|cloudflare|gitlab|netlify|heroku|terraform|slackworkspace|notion|hubspot|okta)
   provider=$1 name=${2:-} scope=${3:-}
   [[ $name =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || usage
   case $provider in
     supabase) [[ $scope =~ ^[a-z]{20}$ ]] || usage ;;
+    okta) [[ $scope =~ ^[a-z0-9][a-z0-9-]{0,62}\.(okta|okta-emea|oktapreview|okta-gov)\.com$ ]] || usage ;;
     gitlab) [[ $scope =~ ^[1-9][0-9]{0,14}$ ]] || usage ;;
     netlify) [[ $scope =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || usage ;;
     cloudflare) [[ $scope =~ ^[0-9a-f]{32}$ ]] || usage ;;
@@ -112,18 +122,38 @@ googlecloud|firebase)
   provider=$1 project=${2:-}
   [[ $project =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || usage
   [ ! -t 0 ] || stop "Send the key file to this command, as the guide shows."
-  head -c 20000 | jq -ce 'select(.type == "service_account" and (.private_key | type) == "string" and (.client_email | type) == "string")
-    | {type, private_key_id, private_key, client_email}' > "$tmp/key" 2>/dev/null || stop "That is not a service account key file."
+  service_key
   know "$provider"
   connect "$provider:$project" "$provider-$project.key" "$add" --arg p "$provider" --arg s "$project" --argjson rules "$rules" ;;
-azure)
+azure|entra)
   uuid='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
-  for id in "${2:-}" "${3:-}" "${4:-}"; do [[ $id =~ $uuid ]] || usage; done
+  if [ "$1" = entra ]; then tenant=${2:-} app=${3:-}; else tenant=${3:-} app=${4:-}; [[ ${2:-} =~ $uuid ]] || usage; fi
+  for id in "$tenant" "$app"; do [[ $id =~ $uuid ]] || usage; done
   ask "Paste the client secret (the password)"
   [[ $REPLY =~ ^[A-Za-z0-9~._-]{20,}$ ]] || stop "That does not look like a client secret."
-  know azure
-  printf '%s:%s:%s\n' "$3" "$4" "$REPLY" > "$tmp/key"
+  know "$1"
+  printf '%s:%s:%s\n' "$tenant" "$app" "$REPLY" > "$tmp/key"
+  if [ "$1" = entra ]; then connect "entra:$tenant" "entra-$tenant.key" "$add" --arg p entra --arg s "" --argjson rules "$rules"; exit 0; fi
   connect "azure:$2" "azure-$2.key" "$add" --arg p azure --arg s "$2" --argjson rules "$rules" ;;
+razorpay|paypal)
+  provider=$1 name=${2:-} scope=${3:-}
+  [[ $name =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || usage
+  if [ "$provider" = paypal ]; then [[ $scope =~ ^(sandbox|live)$ ]] || usage; else [ -z "$scope" ] || usage; fi
+  ask "Paste the ID (Razorpay: Key ID, PayPal: Client ID)"; key=$REPLY
+  if [ "$provider" = razorpay ]; then [[ $key =~ ^rzp_(test|live)_[A-Za-z0-9]+$ ]] || stop "A Razorpay Key ID starts with rzp_test_ or rzp_live_."
+  else [[ $key =~ ^[A-Za-z0-9_-]{20,200}$ ]] || stop "That does not look like a client ID."; fi
+  ask "Paste the secret"
+  [[ $REPLY =~ ^[A-Za-z0-9_-]{16,200}$ ]] || stop "That does not look like a secret."
+  know "$provider"
+  printf '%s:%s\n' "$key" "$REPLY" > "$tmp/key"
+  connect "$provider:$name" "$provider-$name.key" "$add" --arg p "$provider" --arg s "$scope" --argjson rules "$rules" ;;
+googleworkspace)
+  name=${2:-} admin=${3:-}
+  [[ $name =~ ^[a-z0-9][a-z0-9-]{0,39}$ && $admin =~ ^[a-z0-9._+-]{1,64}@[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63}){1,5}$ ]] || usage
+  [ ! -t 0 ] || stop "Send the key file to this command, as the guide shows."
+  service_key
+  know googleworkspace
+  connect "googleworkspace:$name" "googleworkspace-$name.key" "$add" --arg p googleworkspace --arg s "$admin" --argjson rules "$rules" ;;
 salesforce)
   name=${2:-} host=${3:-}
   [[ $name =~ ^[a-z0-9][a-z0-9-]{0,39}$ && $host =~ ^[a-z0-9][a-z0-9-]{0,62}(\.[a-z]{2,20})?\.my\.salesforce\.com$ ]] || usage
