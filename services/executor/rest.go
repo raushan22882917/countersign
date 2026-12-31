@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -19,7 +20,8 @@ type service struct {
 	scope       *regexp.Regexp // the account must name a scope that matches
 	only        string         // the parameter that must equal the scope
 	check       []string       // reads that prove the key works
-	any         bool           // one working read is enough, because not everyone uses every part
+	headers     map[string]string
+	any         bool // one working read is enough, because not everyone uses every part
 	auth        func(*http.Client) func(context.Context, string) (string, error)
 	ops         map[string]restOp
 }
@@ -80,6 +82,21 @@ var services = map[string]service{
 		"azure.resource_group.delete": {read: "/resourcegroups/{resource_group}?api-version=2021-04-01", contents: "/resourceGroups/{resource_group}/resources?api-version=2021-04-01", method: "DELETE", done: "Azure accepted the deletion",
 			facts: []fact{{"Name", "name"}, {"Location", "location"}}},
 	}},
+	"gitlab": {title: "GitLab", base: "https://gitlab.com/api/v4", scope: regexp.MustCompile(`^[1-9][0-9]{0,14}$`), only: "project_id", check: []string{"/projects/{scope}", "/projects/{scope}/protected_branches?per_page=1"}, ops: map[string]restOp{
+		"gitlab.project.archive": {read: "/projects/{project_id}", facts: gitlabProject, method: "POST", path: "/projects/{project_id}/archive", confirm: "id", done: "Project archived"},
+		"gitlab.project.delete":  {read: "/projects/{project_id}", facts: gitlabProject, method: "DELETE", done: "GitLab accepted the deletion"},
+		"gitlab.branch.unprotect": {read: "/projects/{project_id}/protected_branches/{branch}", method: "DELETE", done: "Protection removed",
+			facts: []fact{{"Protected branch", "name"}, {"Force push allowed", "allow_force_push"}, {"Code owners must approve", "code_owner_approval_required"}}},
+	}},
+	// A Netlify key reaches the whole account, so each connection names one site.
+	"netlify": {title: "Netlify", base: "https://api.netlify.com/api/v1", scope: regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`), only: "site_id", check: []string{"/sites/{scope}"}, ops: map[string]restOp{
+		"netlify.site.disable": {read: "/sites/{site_id}", facts: netlifySite, method: "PUT", path: "/sites/{site_id}/disable?reason=Approved%20in%20Countersign", done: "Site turned off"},
+		"netlify.site.delete":  {read: "/sites/{site_id}", facts: netlifySite, method: "DELETE", done: "Site deleted"},
+	}},
+	"heroku": {title: "Heroku", base: "https://api.heroku.com", headers: map[string]string{"Accept": "application/vnd.heroku+json; version=3"}, check: []string{"/apps"}, ops: map[string]restOp{
+		"heroku.app.maintenance": {read: "/apps/{app}", facts: herokuApp, method: "PATCH", body: map[string]bool{"maintenance": true}, confirm: "id", done: "Maintenance mode is on"},
+		"heroku.app.delete":      {read: "/apps/{app}", facts: herokuApp, contents: "/apps/{app}/addons", method: "DELETE", confirm: "id", done: "App deleted"},
+	}},
 	"cloudflare": {title: "Cloudflare", base: "https://api.cloudflare.com/client/v4", scope: regexp.MustCompile(`^[0-9a-f]{32}$`), check: []string{"/zones/{scope}/dns_records?per_page=1"}, ops: map[string]restOp{
 		"cloudflare.dns_record.delete": {read: "/zones/{scope}/dns_records?type={type}&name.exact={name}&per_page=5", one: true, method: "DELETE", path: "/zones/{scope}/dns_records/{id}", confirm: "result.id", done: "DNS record deleted",
 			facts: []fact{{"Name", "name"}, {"Type", "type"}, {"Points to", "content"}, {"Priority", "priority"}, {"Proxied", "proxied"}, {"TTL", "ttl"}, {"Record ID", "id"}}},
@@ -99,6 +116,9 @@ var (
 	googleProject = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 	googleVM      = []fact{{"Name", "name"}, {"VM ID", "id"}, {"Status", "status"}, {"Size", "machineType"}, {"Delete protection", "deletionProtection"}, {"Created", "creationTimestamp"}}
 	azureVM       = []fact{{"Name", "name"}, {"VM ID", "properties.vmId"}, {"Location", "location"}, {"Size", "properties.hardwareProfile.vmSize"}, {"Created", "properties.timeCreated"}}
+	gitlabProject = []fact{{"Project", "path_with_namespace"}, {"Visibility", "visibility"}, {"Archived", "archived"}, {"Set to be deleted on", "marked_for_deletion_on"}, {"Created", "created_at"}}
+	netlifySite   = []fact{{"Name", "name"}, {"Address", "ssl_url"}, {"Own domain", "custom_domain"}, {"State", "state"}, {"Created", "created_at"}}
+	herokuApp     = []fact{{"Name", "name"}, {"App ID", "id"}, {"Team", "team.name"}, {"Region", "region.name"}, {"Address", "web_url"}, {"Maintenance mode", "maintenance"}, {"Created", "created_at"}}
 	droplet       = []fact{{"Name", "droplet.name"}, {"Status", "droplet.status"}, {"Region", "droplet.region.slug"}, {"Size", "droplet.size_slug"}, {"Created", "droplet.created_at"}}
 	vercelProject = []fact{{"Name", "name"}, {"Owner ID", "accountId"}, {"Framework", "framework"}, {"Paused", "paused"}}
 	renderService = []fact{{"Name", "name"}, {"Kind", "type"}, {"Suspended", "suspended"}, {"Workspace ID", "ownerId"}, {"Source", "repo"}, {"Created", "createdAt"}}
@@ -118,6 +138,9 @@ func newREST(s service, c AccountCfg) (*REST, error) {
 		return nil, errors.New("scope is not valid")
 	}
 	r := &REST{newClient(s.title, strings.ReplaceAll(s.base, "{scope}", c.Scope), c.TokenFile, map[string]string{"Accept": "application/json"}), s, c.Scope}
+	for k, v := range s.headers {
+		r.headers[k] = v
+	}
 	if s.auth != nil {
 		r.auth = s.auth(r.http)
 	}
@@ -243,32 +266,48 @@ func (r *REST) Execute(ctx context.Context, op string, p map[string]string) (str
 
 // contents names what would go with the target.
 func (r *REST) contents(ctx context.Context, path string) (string, error) {
-	var v struct {
-		Value    *[]struct{ Name, Type string }
-		NextLink string
+	type item struct {
+		Name, Type string
+		Service    struct{ Name string } `json:"addon_service"` // Heroku
 	}
-	if _, err := r.call(ctx, http.MethodGet, path, nil, &v); err != nil {
+	var raw json.RawMessage
+	status, err := r.call(ctx, http.MethodGet, path, nil, &raw)
+	if err != nil {
 		return "", err
 	}
-	if v.Value == nil {
+	var v struct {
+		Value    *[]item
+		NextLink string
+	}
+	if len(raw) > 0 && raw[0] == '[' {
+		err = json.Unmarshal(raw, &v.Value)
+	} else {
+		err = json.Unmarshal(raw, &v)
+	}
+	if err != nil || v.Value == nil {
 		return "", errors.New(r.name + " sent an answer that could not be read")
 	}
 	names := []string{}
 	for _, x := range *v.Value {
-		names = append(names, x.Name+" ("+x.Type[strings.LastIndex(x.Type, "/")+1:]+")")
+		names = append(names, x.Name+" ("+x.Type[strings.LastIndex(x.Type, "/")+1:]+x.Service.Name+")")
 	}
+	return summary(names, v.NextLink != "" || status == http.StatusPartialContent), nil
+}
+
+// summary counts the names and shows the first ones.
+func summary(names []string, partial bool) string {
 	slices.Sort(names)
 	n, more := len(names), ""
-	if v.NextLink != "" {
+	if partial {
 		more = "more than "
 	}
 	if n == 0 {
-		return "nothing this key can see", nil
+		return "nothing this key can see"
 	}
 	if n > 15 {
 		names = append(names[:15], fmt.Sprintf("and %d others", n-15))
 	}
-	return fmt.Sprintf("%s%d: %s", more, n, strings.Join(names, ", ")), nil
+	return fmt.Sprintf("%s%d: %s", more, n, strings.Join(names, ", "))
 }
 
 // lookup reads a dotted path as text. A missing or null value is "none".

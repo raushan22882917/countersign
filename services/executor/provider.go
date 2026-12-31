@@ -39,6 +39,12 @@ func openProvider(c AccountCfg, dir string) (Provider, error) {
 		return newStripe("https://api.stripe.com", c)
 	case "postgres", "mysql":
 		return newDatabase(c)
+	case "mongodb":
+		return newMongo(c)
+	case "kubernetes":
+		return newKubernetes(c)
+	case "terraform":
+		return newTerraform("https://app.terraform.io/api/v2", c)
 	case "railway":
 		if c.TokenFile == "" {
 			return nil, errors.New("token_file is missing")

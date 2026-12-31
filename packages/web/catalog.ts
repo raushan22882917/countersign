@@ -9,4 +9,4 @@ export interface Operation {
   parameters: { name: string; label: string; pattern: string; example: string }[];
 }
 export const catalog = raw as Record<string, Operation>;
-export const providers: Record<string, string> = { sandbox: "Sandbox", github: "GitHub", aws: "AWS", digitalocean: "DigitalOcean", vercel: "Vercel", railway: "Railway", supabase: "Supabase", render: "Render", cloudflare: "Cloudflare", googlecloud: "Google Cloud", firebase: "Firebase", azure: "Azure", stripe: "Stripe", postgres: "PostgreSQL", mysql: "MySQL" };
+export const providers: Record<string, string> = { sandbox: "Sandbox", github: "GitHub", aws: "AWS", digitalocean: "DigitalOcean", vercel: "Vercel", railway: "Railway", supabase: "Supabase", render: "Render", cloudflare: "Cloudflare", googlecloud: "Google Cloud", firebase: "Firebase", azure: "Azure", stripe: "Stripe", postgres: "PostgreSQL", mysql: "MySQL", gitlab: "GitLab", kubernetes: "Kubernetes", mongodb: "MongoDB", netlify: "Netlify", heroku: "Heroku", terraform: "Terraform" };

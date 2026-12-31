@@ -2,12 +2,15 @@
 # Connects a real system. Run on the server, in a terminal:
 #   ./connect.sh github OWNER/REPO     one repository, with a fine-grained key
 #   ./connect.sh aws ACCOUNT_ID        one AWS account, with an access key
-#   ./connect.sh digitalocean|vercel|railway|render NAME
+#   ./connect.sh digitalocean|vercel|railway|render|heroku|terraform NAME
 #   ./connect.sh supabase NAME PROJECT_ID
 #   ./connect.sh cloudflare NAME ZONE_ID
+#   ./connect.sh gitlab NAME PROJECT_ID
+#   ./connect.sh netlify NAME SITE_ID
 #   ./connect.sh googlecloud|firebase PROJECT < KEYFILE.json
 #   ./connect.sh azure SUBSCRIPTION TENANT APP
-#   ./connect.sh stripe|postgres|mysql NAME
+#   ./connect.sh stripe|postgres|mysql|mongodb NAME
+#   ./connect.sh kubernetes NAME < KEY.json
 #   ./connect.sh slack                 a message for each new request
 #   ./connect.sh list
 #   ./connect.sh remove NAME           a name from "list"
@@ -19,7 +22,7 @@ github=${GITHUB_API:-https://api.github.com} slack=${SLACK_API:-https://hooks.sl
 conf=executor-config/executor.json
 tmp=$(mktemp -d); trap 'rm -rf "${tmp:?}"' EXIT
 stop() { echo "$1 Nothing was changed." >&2; exit 1; }
-usage() { sed -n '3,13p' "$0" | sed 's/^#   //'; exit 2; }
+usage() { sed -n '3,16p' "$0" | sed 's/^#   //'; exit 2; }
 ask() { printf '%s (it stays hidden): ' "$1" >&2; read -rs REPLY || true; echo >&2; REPLY=$(tr -d '[:space:]' <<<"$REPLY"); }
 know() { # sets $rules to the approval rules provider $1 starts with
   rules=$(docker compose run --rm --no-deps -T countersign-executor rules "$1" </dev/null 2>/dev/null) && jq -e 'length > 0' >/dev/null 2>&1 <<<"$rules" || stop "The executor does not know $1. Update it first."
@@ -87,16 +90,18 @@ aws)
     | .rules["aws.iam.attach_role_policy"] //= {min_approvals: 1, groups: ["approvers"]}
     | .rules["aws.s3.delete_bucket"] //= {min_approvals: 2, groups: ["approvers"]}
     | .rules["aws.rds.delete_db_instance"] //= {min_approvals: 2, groups: ["approvers"]}' --arg i "$id" ;;
-digitalocean|vercel|railway|render|supabase|cloudflare)
+digitalocean|vercel|railway|render|supabase|cloudflare|gitlab|netlify|heroku|terraform)
   provider=$1 name=${2:-} scope=${3:-}
   [[ $name =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || usage
   case $provider in
     supabase) [[ $scope =~ ^[a-z]{20}$ ]] || usage ;;
+    gitlab) [[ $scope =~ ^[1-9][0-9]{0,14}$ ]] || usage ;;
+    netlify) [[ $scope =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || usage ;;
     cloudflare) [[ $scope =~ ^[0-9a-f]{32}$ ]] || usage ;;
     *) [ -z "$scope" ] || usage ;;
   esac
   ask "Paste the $provider key"; key=$REPLY
-  [[ $key =~ ^[A-Za-z0-9_-]{20,}$ ]] || stop "That does not look like a key."
+  [[ $key =~ ^[A-Za-z0-9_.-]{20,}$ ]] || stop "That does not look like a key."
   know "$provider"
   printf '%s\n' "$key" > "$tmp/key"
   connect "$provider:$name" "$provider-$name.key" "$add" --arg p "$provider" --arg s "$scope" --argjson rules "$rules" ;;
@@ -116,7 +121,14 @@ azure)
   know azure
   printf '%s:%s:%s\n' "$3" "$4" "$REPLY" > "$tmp/key"
   connect "azure:$2" "azure-$2.key" "$add" --arg p azure --arg s "$2" --argjson rules "$rules" ;;
-stripe|postgres|mysql)
+kubernetes)
+  name=${2:-}
+  [[ $name =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || usage
+  [ ! -t 0 ] || stop "Send the key to this command, as the guide shows."
+  head -c 50000 | jq -ce 'select((.server | type) == "string" and (.server | startswith("https://")) and (.ca | type) == "string" and (.token | type) == "string" and .token != "") | {server, ca, token}' > "$tmp/key" 2>/dev/null || stop "That is not a cluster key. Its address must start with https://."
+  know kubernetes
+  connect "kubernetes:$name" "kubernetes-$name.key" "$add" --arg p kubernetes --arg s "" --argjson rules "$rules" ;;
+stripe|postgres|mysql|mongodb)
   provider=$1 name=${2:-}
   [[ $name =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || usage
   if [ "$provider" = stripe ]; then
@@ -124,7 +136,7 @@ stripe|postgres|mysql)
     [[ $REPLY =~ ^rk_(test|live)_[A-Za-z0-9_]{10,}$ ]] || stop "Use a restricted key, which starts with rk_. A key with full access can move all your money."
   else
     ask "Paste the database address"
-    [[ $REPLY =~ ^(postgres|postgresql|mysql)://[^@]+@.+/.+$ ]] || stop "That is not a database address."
+    [[ $REPLY =~ ^(postgres|postgresql|mysql|mongodb|mongodb\+srv)://[^@]+@.+/.+$ ]] || stop "That is not a database address."
   fi
   know "$provider"
   printf '%s\n' "$REPLY" > "$tmp/key"

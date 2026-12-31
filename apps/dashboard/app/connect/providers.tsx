@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { Fragment, useState, type ReactNode } from "react";
 import { catalog } from "@countersign/web/catalog";
+import { hosts } from "./hosts";
 import { more } from "./more";
 import type { Status } from "./parts";
 import { accountsOf, Command, Connected, Field, Logo, Problems, Step, Steps, Top, useHost } from "./parts";
@@ -18,6 +19,8 @@ export interface Provider {
   only?: boolean; // the scope is enough, with no name to choose
   extra?: Ask[]; // more values the connect command needs
   file?: (scope: string) => string; // the key is a file, not something to paste
+  pipe?: string; // a command that prints the key, to send straight to the server
+  around?: string; // another way past approval that only this system has
   give?: string; // what to paste
   proven?: string; // what it was really tested on
   scope?: Ask & { where: string };
@@ -77,10 +80,10 @@ export const providers: Provider[] = [
     find: <>Use the record’s full name, such as <code>old.example.com</code>, and its type. If two records share both, the request is refused, because it would not be clear which one you mean.</>,
     test: "Add a TXT record called countersign-test, ask to delete it, and approve it.",
     problems: [["Cloudflare answered 400", "The key is wrong or incomplete. Create a new one and run the command again."], ["Cloudflare answered 403", "The key does not cover this domain, or cannot change DNS."], ["More than one item matches", "Several records share this name and type. Delete the right one in Cloudflare."]] },
-  ...more,
+  ...more, ...hosts,
 ];
 
-const database = (p: Provider) => p.id === "postgres" || p.id === "mysql";
+const database = (p: Provider) => ["postgres", "mysql", "mongodb"].includes(p.id);
 
 export function ProviderGuide({ p, s }: { p: Provider; s: Status }) {
   const { ssh } = useHost();
@@ -91,7 +94,7 @@ export function ProviderGuide({ p, s }: { p: Provider; s: Status }) {
   const args = [p.id, ...(p.only ? [] : [okName ? name : "NAME"]), ...(p.scope ? [shown] : []), ...(p.extra ?? []).map((x, i) => x.pattern.test(extra[i] ?? "") ? extra[i] : x.label.split(",")[0]!.toUpperCase())].join(" ");
   const script = `/opt/countersign/connect.sh ${args}`, file = p.file?.(shown);
   const ops = Object.values(catalog).filter((o) => o.provider === p.id), solo = ops.some((o) => o.reversible);
-  const on = accountsOf(s, p.id).length > 0, what = database(p) ? "login" : "key";
+  const on = accountsOf(s, p.id).length > 0, what = database(p) ? "login" : "key", thing = p.id === "mongodb" ? "collection" : "table";
   return <Top name={p.name} logos={p.logos} status={on ? <span className="green">Connected</span> : <span className="quiet">Not connected</span>}>
     <p>{p.reach} Your server holds the {what} and uses it only for these operations:</p>
     <div className="scroll"><table><thead><tr><th>Operation</th><th>What it does</th><th>Approvers needed</th></tr></thead><tbody>
@@ -106,20 +109,22 @@ export function ProviderGuide({ p, s }: { p: Provider; s: Status }) {
       <Step title={`Create a ${what} in ${p.name}`}>
         {p.page && <p>Open <a href={p.page[1]} target="_blank" rel="noreferrer">{p.page[0]}</a>, {p.open}. Fill it in like this:</p>}
         {p.fill && <dl>{p.fill.map(([k, v]) => <div className="pair" key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
-        {p.intro && <p>{p.intro[0]}{p.intro[1] ? <a href={p.intro[2]} target="_blank" rel="noreferrer">{p.intro[1]}</a> : <code>{p.intro[3]}</code>}{p.intro[1] && p.intro[3]}.</p>}
+        {p.intro && <p>{p.intro[0]}{p.intro[1] ? <a href={p.intro[2]} target="_blank" rel="noreferrer">{p.intro[1]}</a> : p.intro[3] && <code>{p.intro[3]}</code>}{p.intro[1] && p.intro[3]}.</p>}
         {p.make?.(shown, ssh).map(([text, command]) => <Fragment key={text}><p>{text}</p><Command ready={okScope}>{command}</Command></Fragment>)}
         {p.after && <p>{p.after}</p>}</Step>
       <Step title={`Give the ${what} to your server`}>
         {p.extra?.map((x, i) => <Field key={x.label} {...x} value={extra[i] ?? ""} set={(v) => setExtra((old) => { const n = [...old]; n[i] = v; return n; })} />)}
-        {file ? <><p>Run this where the key file is. It sends the file to your server. Never put it in a chat or a repository.</p>
+        {p.pipe ? <><p>Run this on the same computer. It reads the key from the cluster and sends it straight to your server, without saving a copy.</p>
+          <Command ready={ready}>{`${p.pipe} | ssh root@${ssh} ${script}`}</Command></>
+          : file ? <><p>Run this where the key file is. It sends the file to your server. Never put it in a chat or a repository.</p>
           <Command ready={ready}>{`ssh root@${ssh} ${script} < ${file}`}</Command><p>When it says “Connected”, delete your copy:</p><Command ready={ready}>{`rm ${file}`}</Command></>
           : <><p>Run this in a terminal{p.give ? "" : " and paste the key when asked"}. Nothing shows while you paste. Never put the {what} in a chat or on this page.</p>
             <Command ready={ready}>{`ssh -t root@${ssh} ${script}`}</Command>{p.give && <p>{p.give}</p>}</>}
         <p>It tests that the {what} works, and ends with “Connected”. If the test fails, your old settings stay. The first time, ssh may ask you to confirm the server.</p></Step>
-      <Step title={database(p) ? "Find the table’s name" : "Find the ID to use in requests"}><p>{p.find}</p>{p.cli?.[0] && <Command>{p.cli[0]}</Command>}</Step>
+      <Step title={database(p) ? `Find the ${thing}’s name` : "Find the ID to use in requests"}><p>{p.find}</p>{p.cli?.[0] && <Command>{p.cli[0]}</Command>}</Step>
       <Step title="Test it"><p>{p.test} Ask through a connected coding agent, or under <Link href="/new/">New request</Link>. Nobody can approve their own request.</p>
         {!solo && <p>With one approver this cannot run. <Link href="/connect/approvers/">Add a second approver</Link> first.</p>}</Step>
-      <Step title="Close the other ways in"><p>Approval only protects {p.name} if nobody can go around it. {database(p) ? "Give agents and apps logins that cannot empty or delete tables, and look for old passwords in environment files." : <>On computers where agents run, sign out of its command line and remove its keys. {p.cli ? "This shows whether one is signed in:" : "Look for keys in environment files and scripts."}</>}</p>{p.cli && <Command>{p.cli[1]}</Command>}</Step>
+      <Step title="Close the other ways in"><p>Approval only protects {p.name} if nobody can go around it. {database(p) ? "Give agents and apps logins that cannot empty or delete data, and look for old passwords in environment files." : <>On computers where agents run, sign out of its command line and remove its keys. {p.cli ? "This shows whether one is signed in:" : "Look for keys in environment files and scripts."}</>}</p>{p.cli && <Command>{p.cli[1]}</Command>}{p.around && <p>{p.around}</p>}</Step>
       <Step title={database(p) ? "Change the password now and then" : "Before the key ends"}><p>{database(p) ? "Set a new password in the database and run the command in step 3 again with the same name."
         : `Create a new key and run the command in step 3 again${p.only ? "" : " with the same name"}. It replaces the old one. Then delete the old key.`}</p></Step>
     </Steps>
@@ -129,4 +134,4 @@ export function ProviderGuide({ p, s }: { p: Provider; s: Status }) {
 }
 
 // These report a wrong key in another way, which their own list explains.
-const noCode = ["railway", "vercel", "googlecloud", "firebase", "azure", "postgres", "mysql"];
+const noCode = ["railway", "vercel", "googlecloud", "firebase", "azure", "postgres", "mysql", "mongodb"];

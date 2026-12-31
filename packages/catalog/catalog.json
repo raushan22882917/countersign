@@ -253,5 +253,106 @@
     "parameters": [
       {"name": "table", "label": "Table", "pattern": "^[A-Za-z_][A-Za-z0-9_$]{0,62}$", "example": "orders_old"}
     ]
+  },
+  "terraform.run.apply": {
+    "version": 1, "provider": "terraform", "title": "Apply a Terraform run", "reversible": false,
+    "effect": "Makes every change in this run’s plan to real infrastructure. Open the run to read exactly what changes.",
+    "parameters": [
+      {"name": "run_id", "label": "Run ID", "pattern": "^run-[A-Za-z0-9]{16}$", "example": "run-CZcmD7eagjhyX0vN"}
+    ]
+  },
+  "terraform.workspace.lock": {
+    "version": 1, "provider": "terraform", "title": "Lock a Terraform workspace", "reversible": true,
+    "effect": "No run can change this workspace’s infrastructure until an admin unlocks it.",
+    "parameters": [
+      {"name": "workspace_id", "label": "Workspace ID", "pattern": "^ws-[A-Za-z0-9]{16}$", "example": "ws-6jrRyVDv1J8zQMB5"}
+    ]
+  },
+  "terraform.workspace.delete": {
+    "version": 1, "provider": "terraform", "title": "Delete a Terraform workspace", "reversible": false,
+    "effect": "Permanently deletes the workspace with its history and variables. It is refused if the workspace still manages anything.",
+    "parameters": [
+      {"name": "workspace_id", "label": "Workspace ID", "pattern": "^ws-[A-Za-z0-9]{16}$", "example": "ws-6jrRyVDv1J8zQMB5"}
+    ]
+  },
+  "gitlab.project.archive": {
+    "version": 1, "provider": "gitlab", "title": "Archive a GitLab project", "reversible": true,
+    "effect": "The project becomes read-only for everyone until an owner brings it back.",
+    "parameters": [
+      {"name": "project_id", "label": "Project ID", "pattern": "^[1-9][0-9]{0,14}$", "example": "41234567"}
+    ]
+  },
+  "gitlab.project.delete": {
+    "version": 1, "provider": "gitlab", "title": "Delete a GitLab project", "reversible": false,
+    "effect": "Removes the project with its code, issues and pipelines. GitLab.com keeps it for 30 days, and an owner can restore it until then.",
+    "parameters": [
+      {"name": "project_id", "label": "Project ID", "pattern": "^[1-9][0-9]{0,14}$", "example": "41234567"}
+    ]
+  },
+  "gitlab.branch.unprotect": {
+    "version": 1, "provider": "gitlab", "title": "Remove protection from a GitLab branch", "reversible": false,
+    "effect": "Everyone with the Developer role can then push to this branch, overwrite its history or delete it.",
+    "parameters": [
+      {"name": "project_id", "label": "Project ID", "pattern": "^[1-9][0-9]{0,14}$", "example": "41234567"},
+      {"name": "branch", "label": "Branch", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}$", "example": "main"}
+    ]
+  },
+  "kubernetes.deployment.stop": {
+    "version": 1, "provider": "kubernetes", "title": "Stop a Kubernetes deployment", "reversible": true,
+    "effect": "Every copy of this app stops until someone scales it up again. An autoscaler may do that by itself.",
+    "parameters": [
+      {"name": "namespace", "label": "Namespace", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", "example": "shop-test"},
+      {"name": "deployment", "label": "Deployment", "pattern": "^[a-z0-9]([a-z0-9.-]{0,200}[a-z0-9])?$", "example": "web"}
+    ]
+  },
+  "kubernetes.deployment.delete": {
+    "version": 1, "provider": "kubernetes", "title": "Delete a Kubernetes deployment", "reversible": false,
+    "effect": "Stops the app and deletes its deployment settings. Stored data stays.",
+    "parameters": [
+      {"name": "namespace", "label": "Namespace", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", "example": "shop-test"},
+      {"name": "deployment", "label": "Deployment", "pattern": "^[a-z0-9]([a-z0-9.-]{0,200}[a-z0-9])?$", "example": "web"}
+    ]
+  },
+  "kubernetes.namespace.delete": {
+    "version": 1, "provider": "kubernetes", "title": "Delete a Kubernetes namespace", "reversible": false,
+    "effect": "Permanently deletes everything in the namespace: apps, settings, secrets and usually stored data.",
+    "parameters": [
+      {"name": "namespace", "label": "Namespace", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", "example": "shop-test"}
+    ]
+  },
+  "mongodb.collection.drop": {
+    "version": 1, "provider": "mongodb", "title": "Delete a MongoDB collection", "reversible": false,
+    "effect": "Permanently deletes this collection with every document and index in it.",
+    "parameters": [
+      {"name": "collection", "label": "Collection", "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,119}$", "example": "orders_old"}
+    ]
+  },
+  "netlify.site.disable": {
+    "version": 1, "provider": "netlify", "title": "Turn off a Netlify site", "reversible": true,
+    "effect": "The site stops loading for everyone until someone turns it on again.",
+    "parameters": [
+      {"name": "site_id", "label": "Site ID", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", "example": "3970e0fe-8564-4903-9a55-c5f8de49fb8b"}
+    ]
+  },
+  "netlify.site.delete": {
+    "version": 1, "provider": "netlify", "title": "Delete a Netlify site", "reversible": false,
+    "effect": "Permanently deletes the site with its deploys, forms and settings.",
+    "parameters": [
+      {"name": "site_id", "label": "Site ID", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", "example": "3970e0fe-8564-4903-9a55-c5f8de49fb8b"}
+    ]
+  },
+  "heroku.app.maintenance": {
+    "version": 1, "provider": "heroku", "title": "Put a Heroku app in maintenance mode", "reversible": true,
+    "effect": "Visitors see a maintenance page until someone turns this off. Background work keeps running.",
+    "parameters": [
+      {"name": "app", "label": "App name", "pattern": "^[a-z][a-z0-9-]{1,28}[a-z0-9]$", "example": "shop-test"}
+    ]
+  },
+  "heroku.app.delete": {
+    "version": 1, "provider": "heroku", "title": "Delete a Heroku app", "reversible": false,
+    "effect": "Permanently deletes the app with its add-ons, including databases and their data.",
+    "parameters": [
+      {"name": "app", "label": "App name", "pattern": "^[a-z][a-z0-9-]{1,28}[a-z0-9]$", "example": "shop-test"}
+    ]
   }
 }

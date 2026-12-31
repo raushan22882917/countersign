@@ -24,6 +24,9 @@ type client struct {
 	http                  *http.Client
 }
 
+// mergePatch is a JSON body that names only what changes.
+type mergePatch map[string]any
+
 func newClient(name, base, tokenFile string, headers map[string]string) *client {
 	return &client{name: name, base: base, tokenFile: tokenFile, headers: headers, http: &http.Client{Timeout: 20 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
@@ -45,6 +48,9 @@ func (c *client) send(ctx context.Context, method, path string, in, out any, cha
 	if form, ok := in.(url.Values); ok {
 		body, kind = strings.NewReader(form.Encode()), "application/x-www-form-urlencoded"
 	} else if in != nil {
+		if _, ok := in.(mergePatch); ok {
+			kind = "application/merge-patch+json"
+		}
 		b, _ := json.Marshal(in)
 		body = bytes.NewReader(b)
 	}
