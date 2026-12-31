@@ -20,5 +20,5 @@ export const others = [
   { id: "approvers", name: "Approvers", logos: ["people"], text: "Accept a person's key, add a second person" },
 ];
 // Guides for these are in providers.tsx, which cannot be read while pages are listed.
-export const providerIds = ["digitalocean", "vercel", "railway", "supabase", "render", "cloudflare", "googlecloud", "firebase", "azure", "stripe", "postgres", "mysql", "mongodb", "kubernetes", "gitlab", "netlify", "heroku", "terraform", "slackworkspace", "notion", "salesforce", "hubspot", "razorpay", "paypal", "okta", "entra", "googleworkspace"];
+export const providerIds = ["digitalocean", "vercel", "railway", "supabase", "render", "cloudflare", "googlecloud", "firebase", "azure", "stripe", "postgres", "mysql", "mongodb", "kubernetes", "gitlab", "netlify", "heroku", "terraform", "slackworkspace", "notion", "salesforce", "hubspot", "razorpay", "paypal", "okta", "entra", "googleworkspace", "dockerhub", "zohobooks", "xero", "quickbooks", "canva"];
 export const ids = [...agents.map((x) => x.id), ...others.map((x) => x.id), ...providerIds];

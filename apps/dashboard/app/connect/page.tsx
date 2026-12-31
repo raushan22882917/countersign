@@ -46,6 +46,7 @@ export default function Connect() {
     <div className="cards"><Card {...get("phone")} status={phone ? on("Set up") : off("Not set up")} />
       <Card {...get("slack")} status={data.slack ? on("Connected") : off("Not connected")} />
       <Card {...get("approvers")} status={data.approvers > 1 ? on(`${data.approvers} people can approve`) : <span className="amber">{data.approvers === 1 ? "Only one person" : "Nobody yet"}</span>} /></div>
-    <p className="quiet">Systems not listed here cannot be connected yet. Logos belong to their owners and only show what each guide is for.</p>
+    <p className="quiet">Figma cannot be connected. Its REST API cannot delete files, so there is nothing for an approval to run. Use the roles in Figma to limit who can delete.</p>
+    <p className="quiet">Other systems not listed here cannot be connected yet. Logos belong to their owners and only show what each guide is for.</p>
   </>;
 }

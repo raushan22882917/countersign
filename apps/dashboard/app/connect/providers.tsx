@@ -5,6 +5,7 @@ import { catalog } from "@countersign/web/catalog";
 import { business } from "./business";
 import { hosts } from "./hosts";
 import { more } from "./more";
+import { books } from "./books";
 import { people } from "./people";
 import type { Status } from "./parts";
 import { accountsOf, Command, Connected, Field, Logo, Problems, Step, Steps, Top, useHost } from "./parts";
@@ -23,6 +24,7 @@ export interface Provider {
   file?: (scope: string) => string; // the key is a file, not something to paste
   pipe?: string; // a command that prints the key, to send straight to the server
   around?: string; // another way past approval that only this system has
+  back?: boolean; // the sign-in returns to this site
   give?: string; // what to paste
   proven?: string; // what it was really tested on
   scope?: Ask & { where: string };
@@ -82,13 +84,13 @@ export const providers: Provider[] = [
     find: <>Use the record’s full name, such as <code>old.example.com</code>, and its type. If two records share both, the request is refused, because it would not be clear which one you mean.</>,
     test: "Add a TXT record called countersign-test, ask to delete it, and approve it.",
     problems: [["Cloudflare answered 400", "The key is wrong or incomplete. Create a new one and run the command again."], ["Cloudflare answered 403", "The key does not cover this domain, or cannot change DNS."], ["More than one item matches", "Several records share this name and type. Delete the right one in Cloudflare."]] },
-  ...more, ...hosts, ...business, ...people,
+  ...more, ...hosts, ...business, ...people, ...books,
 ];
 
 const database = (p: Provider) => ["postgres", "mysql", "mongodb"].includes(p.id);
 
 export function ProviderGuide({ p, s }: { p: Provider; s: Status }) {
-  const { ssh } = useHost();
+  const { ssh, origin } = useHost();
   const [name, setName] = useState(""), [scope, setScope] = useState(""), [extra, setExtra] = useState<string[]>([]);
   const pattern = /^[a-z0-9][a-z0-9-]{0,39}$/, okScope = !p.scope || p.scope.pattern.test(scope), okName = !!p.only || pattern.test(name);
   const okExtra = (p.extra ?? []).every((x, i) => x.pattern.test(extra[i] ?? "")), ready = okName && okScope && okExtra;
@@ -111,7 +113,7 @@ export function ProviderGuide({ p, s }: { p: Provider; s: Status }) {
       <Step title={`Create a ${what} in ${p.name}`}>
         {p.page && <p>Open <a href={p.page[1]} target="_blank" rel="noreferrer">{p.page[0]}</a>, {p.open}. Fill it in like this:</p>}
         {p.intro && <p>{p.intro[0]}{p.intro[1] ? <a href={p.intro[2]} target="_blank" rel="noreferrer">{p.intro[1]}</a> : p.intro[3] && <code>{p.intro[3]}</code>}{p.intro[1] && p.intro[3]}.</p>}
-        {p.fill && <dl>{p.fill.map(([k, v]) => <div className="pair" key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
+        {p.fill && <dl>{p.fill.map(([k, v]) => <div className="pair" key={k}><dt>{k}</dt><dd>{v}</dd></div>)}{p.back && <div className="pair"><dt>Redirect URL</dt><dd>{origin}/connect/</dd></div>}</dl>}
         {p.make?.(shown, ssh).map(([text, command]) => <Fragment key={text}><p>{text}</p><Command ready={okScope}>{command}</Command></Fragment>)}
         {p.after && <p>{p.after}</p>}</Step>
       <Step title={`Give the ${what} to your server`}>
@@ -136,4 +138,4 @@ export function ProviderGuide({ p, s }: { p: Provider; s: Status }) {
 }
 
 // These report a wrong key in another way, which their own list explains.
-const noCode = ["railway", "vercel", "googlecloud", "firebase", "azure", "postgres", "mysql", "mongodb", "slackworkspace", "salesforce", "paypal", "entra", "googleworkspace"];
+const noCode = ["railway", "vercel", "googlecloud", "firebase", "azure", "postgres", "mysql", "mongodb", "slackworkspace", "salesforce", "paypal", "entra", "googleworkspace", "dockerhub", "xero", "quickbooks", "canva"];

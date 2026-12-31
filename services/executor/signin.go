@@ -48,21 +48,28 @@ func fetchToken(ctx context.Context, h *http.Client, name, address string, form 
 		return "", 0, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	v, err := askToken(h, name, req)
+	return v.Token, v.Expires, err
+}
+
+type tokenAnswer struct {
+	Token   string `json:"access_token"`
+	Refresh string `json:"refresh_token"`
+	Expires int    `json:"expires_in"`
+	Error   string `json:"error"`
+}
+
+func askToken(h *http.Client, name string, req *http.Request) (v tokenAnswer, err error) {
 	res, err := h.Do(req)
 	if err != nil {
-		return "", 0, errors.New(name + " sign-in could not be reached")
+		return v, errors.New(name + " sign-in could not be reached")
 	}
 	defer res.Body.Close()
-	var v struct {
-		Token   string `json:"access_token"`
-		Expires int    `json:"expires_in"`
-		Error   string `json:"error"`
-	}
 	json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&v)
 	if res.StatusCode != 200 || v.Token == "" {
-		return "", 0, fmt.Errorf("%s refused the key (%d %s)", name, res.StatusCode, v.Error)
+		return tokenAnswer{}, fmt.Errorf("%s refused the key (%s)", name, strings.TrimSpace(fmt.Sprint(res.StatusCode, " ", v.Error)))
 	}
-	return v.Token, v.Expires, nil
+	return v, nil
 }
 
 // googleAuth signs in with a service account's key file. The address is fixed,

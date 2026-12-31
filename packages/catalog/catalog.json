@@ -529,5 +529,75 @@
     "parameters": [
       {"name": "email", "label": "User’s main email", "pattern": "^[a-z0-9._+-]{1,64}@[a-z0-9-]{1,63}(\\.[a-z0-9-]{1,63}){1,5}$", "example": "sam@acme.example"}
     ]
+  },
+  "dockerhub.repository.delete": {
+    "version": 1, "provider": "dockerhub", "title": "Delete a Docker Hub repository", "reversible": false,
+    "effect": "Deletes the repository with every image in it. Anything that still pulls these images stops working.",
+    "parameters": [
+      {"name": "repository", "label": "Repository", "pattern": "^[a-z0-9][a-z0-9._-]{1,99}$", "example": "shop-api"}
+    ]
+  },
+  "dockerhub.member.remove": {
+    "version": 1, "provider": "dockerhub", "title": "Remove someone from a Docker organisation", "reversible": true,
+    "effect": "The person loses access to the organisation and its teams. They can be invited again, but must be put back in each team.",
+    "parameters": [
+      {"name": "username", "label": "Docker username", "pattern": "^[a-z0-9][a-z0-9_-]{1,38}$", "example": "sam-roy"}
+    ]
+  },
+  "dockerhub.member.make_owner": {
+    "version": 1, "provider": "dockerhub", "title": "Make someone a Docker organisation owner", "reversible": true,
+    "effect": "Gives this person full control of the organisation until someone changes their role.",
+    "parameters": [
+      {"name": "username", "label": "Docker username", "pattern": "^[a-z0-9][a-z0-9_-]{1,38}$", "example": "sam-roy"}
+    ]
+  },
+  "zohobooks.invoice.void": {
+    "version": 1, "provider": "zohobooks", "title": "Void a Zoho Books invoice", "reversible": true,
+    "effect": "The invoice no longer counts in your accounts. Payments on it become credit for the customer. It can be turned back into a draft.",
+    "parameters": [
+      {"name": "invoice", "label": "Invoice ID", "pattern": "^[1-9][0-9]{0,24}$", "example": "982000000567114"}
+    ]
+  },
+  "zohobooks.invoice.delete": {
+    "version": 1, "provider": "zohobooks", "title": "Delete a Zoho Books invoice", "reversible": false,
+    "effect": "Removes the invoice from your accounts for good. Voiding it instead keeps a record.",
+    "parameters": [
+      {"name": "invoice", "label": "Invoice ID", "pattern": "^[1-9][0-9]{0,24}$", "example": "982000000567114"}
+    ]
+  },
+  "xero.invoice.void": {
+    "version": 1, "provider": "xero", "title": "Void a Xero invoice", "reversible": false,
+    "effect": "The invoice or bill no longer counts in your accounts. It stays visible, but cannot be used again.",
+    "parameters": [
+      {"name": "invoice", "label": "Invoice ID", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", "example": "a03ffcd2-5d91-4c7e-b483-318584e9e439"}
+    ]
+  },
+  "quickbooks.invoice.void": {
+    "version": 1, "provider": "quickbooks", "title": "Void a QuickBooks invoice", "reversible": false,
+    "effect": "Sets every amount on the invoice to zero. It stays visible, marked as voided.",
+    "parameters": [
+      {"name": "invoice", "label": "Invoice ID", "pattern": "^[1-9][0-9]{0,24}$", "example": "129"}
+    ]
+  },
+  "quickbooks.invoice.delete": {
+    "version": 1, "provider": "quickbooks", "title": "Delete a QuickBooks invoice", "reversible": false,
+    "effect": "Removes the invoice from your accounts for good. Voiding it instead keeps a record.",
+    "parameters": [
+      {"name": "invoice", "label": "Invoice ID", "pattern": "^[1-9][0-9]{0,24}$", "example": "129"}
+    ]
+  },
+  "canva.design.delete": {
+    "version": 1, "provider": "canva", "title": "Delete a Canva design", "reversible": true,
+    "effect": "Moves the design to the trash. It can be restored for 30 days, then it is gone.",
+    "parameters": [
+      {"name": "design", "label": "Design ID", "pattern": "^[A-Za-z0-9_-]{1,50}$", "example": "DAFVztcvd9z"}
+    ]
+  },
+  "canva.folder.delete": {
+    "version": 1, "provider": "canva", "title": "Delete a Canva folder", "reversible": false,
+    "effect": "Moves your content in the folder to the trash. Content that belongs to others moves back to their own projects.",
+    "parameters": [
+      {"name": "folder", "label": "Folder ID", "pattern": "^[A-Za-z0-9_-]{1,50}$", "example": "FAF2lZtloor"}
+    ]
   }
 }
