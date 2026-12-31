@@ -2,11 +2,13 @@
 # Connects a real system. Run on the server, in a terminal:
 #   ./connect.sh github OWNER/REPO     one repository, with a fine-grained key
 #   ./connect.sh aws ACCOUNT_ID        one AWS account, with an access key
-#   ./connect.sh digitalocean|vercel|railway|render|heroku|terraform NAME
+#   ./connect.sh digitalocean|vercel|railway|render|heroku|terraform|
+#                slackworkspace|notion|hubspot NAME
 #   ./connect.sh supabase NAME PROJECT_ID
 #   ./connect.sh cloudflare NAME ZONE_ID
 #   ./connect.sh gitlab NAME PROJECT_ID
 #   ./connect.sh netlify NAME SITE_ID
+#   ./connect.sh salesforce NAME ACME.my.salesforce.com
 #   ./connect.sh googlecloud|firebase PROJECT < KEYFILE.json
 #   ./connect.sh azure SUBSCRIPTION TENANT APP
 #   ./connect.sh stripe|postgres|mysql|mongodb NAME
@@ -22,7 +24,7 @@ github=${GITHUB_API:-https://api.github.com} slack=${SLACK_API:-https://hooks.sl
 conf=executor-config/executor.json
 tmp=$(mktemp -d); trap 'rm -rf "${tmp:?}"' EXIT
 stop() { echo "$1 Nothing was changed." >&2; exit 1; }
-usage() { sed -n '3,16p' "$0" | sed 's/^#   //'; exit 2; }
+usage() { sed -n '3,18p' "$0" | sed 's/^#   //'; exit 2; }
 ask() { printf '%s (it stays hidden): ' "$1" >&2; read -rs REPLY || true; echo >&2; REPLY=$(tr -d '[:space:]' <<<"$REPLY"); }
 know() { # sets $rules to the approval rules provider $1 starts with
   rules=$(docker compose run --rm --no-deps -T countersign-executor rules "$1" </dev/null 2>/dev/null) && jq -e 'length > 0' >/dev/null 2>&1 <<<"$rules" || stop "The executor does not know $1. Update it first."
@@ -90,7 +92,7 @@ aws)
     | .rules["aws.iam.attach_role_policy"] //= {min_approvals: 1, groups: ["approvers"]}
     | .rules["aws.s3.delete_bucket"] //= {min_approvals: 2, groups: ["approvers"]}
     | .rules["aws.rds.delete_db_instance"] //= {min_approvals: 2, groups: ["approvers"]}' --arg i "$id" ;;
-digitalocean|vercel|railway|render|supabase|cloudflare|gitlab|netlify|heroku|terraform)
+digitalocean|vercel|railway|render|supabase|cloudflare|gitlab|netlify|heroku|terraform|slackworkspace|notion|hubspot)
   provider=$1 name=${2:-} scope=${3:-}
   [[ $name =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || usage
   case $provider in
@@ -101,6 +103,7 @@ digitalocean|vercel|railway|render|supabase|cloudflare|gitlab|netlify|heroku|ter
     *) [ -z "$scope" ] || usage ;;
   esac
   ask "Paste the $provider key"; key=$REPLY
+  [ "$provider" != slackworkspace ] || [[ $key == xoxb-* ]] || stop "Use the app's bot token, which starts with xoxb-."
   [[ $key =~ ^[A-Za-z0-9_.-]{20,}$ ]] || stop "That does not look like a key."
   know "$provider"
   printf '%s\n' "$key" > "$tmp/key"
@@ -121,6 +124,16 @@ azure)
   know azure
   printf '%s:%s:%s\n' "$3" "$4" "$REPLY" > "$tmp/key"
   connect "azure:$2" "azure-$2.key" "$add" --arg p azure --arg s "$2" --argjson rules "$rules" ;;
+salesforce)
+  name=${2:-} host=${3:-}
+  [[ $name =~ ^[a-z0-9][a-z0-9-]{0,39}$ && $host =~ ^[a-z0-9][a-z0-9-]{0,62}(\.[a-z]{2,20})?\.my\.salesforce\.com$ ]] || usage
+  ask "Paste the consumer key"; key=$REPLY
+  [[ $key =~ ^[A-Za-z0-9._]{20,250}$ ]] || stop "That does not look like a consumer key."
+  ask "Paste the consumer secret"
+  [[ $REPLY =~ ^[A-Za-z0-9]{16,200}$ ]] || stop "That does not look like a consumer secret."
+  know salesforce
+  printf '%s:%s\n' "$key" "$REPLY" > "$tmp/key"
+  connect "salesforce:$name" "salesforce-$name.key" "$add" --arg p salesforce --arg s "$host" --argjson rules "$rules" ;;
 kubernetes)
   name=${2:-}
   [[ $name =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || usage

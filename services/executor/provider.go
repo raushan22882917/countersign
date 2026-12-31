@@ -43,6 +43,12 @@ func openProvider(c AccountCfg, dir string) (Provider, error) {
 		return newMongo(c)
 	case "kubernetes":
 		return newKubernetes(c)
+	case "slackworkspace":
+		return newSlack("https://slack.com/api", c)
+	case "notion":
+		return newNotion("https://api.notion.com", c)
+	case "salesforce":
+		return newSalesforce(c)
 	case "terraform":
 		return newTerraform("https://app.terraform.io/api/v2", c)
 	case "railway":

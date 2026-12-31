@@ -32,7 +32,7 @@ type restOp struct {
 	facts        []fact
 	contents     string // a list of what the target holds, shown as one more fact
 	method, path string // path is read's if empty
-	body         any
+	body         any    // {name} works in the values of a map of strings
 	confirm      string // must be in the answer, or the outcome is unknown
 	done         string
 }
@@ -97,6 +97,13 @@ var services = map[string]service{
 		"heroku.app.maintenance": {read: "/apps/{app}", facts: herokuApp, method: "PATCH", body: map[string]bool{"maintenance": true}, confirm: "id", done: "Maintenance mode is on"},
 		"heroku.app.delete":      {read: "/apps/{app}", facts: herokuApp, contents: "/apps/{app}/addons", method: "DELETE", confirm: "id", done: "App deleted"},
 	}},
+	"hubspot": {title: "HubSpot", base: "https://api.hubapi.com", check: []string{"/crm/objects/2026-03/contacts?limit=1"}, ops: map[string]restOp{
+		"hubspot.contact.delete": {read: "/crm/objects/2026-03/contacts/{contact_id}?properties=email,firstname,lastname,company", facts: hubspotContact, method: "DELETE", path: "/crm/objects/2026-03/contacts/{contact_id}", done: "Contact deleted"},
+		"hubspot.company.delete": {read: "/crm/objects/2026-03/companies/{company_id}?properties=name,domain", facts: hubspotCompany, method: "DELETE", path: "/crm/objects/2026-03/companies/{company_id}", done: "Company deleted"},
+		"hubspot.deal.delete":    {read: "/crm/objects/2026-03/deals/{deal_id}?properties=dealname,amount,dealstage", facts: hubspotDeal, method: "DELETE", path: "/crm/objects/2026-03/deals/{deal_id}", done: "Deal deleted"},
+		"hubspot.contact.erase": {read: "/crm/objects/2026-03/contacts/{contact_id}?properties=email,firstname,lastname,company", facts: hubspotContact, method: "POST", path: "/crm/objects/2026-03/contacts/gdpr-delete",
+			body: map[string]string{"objectId": "{contact_id}"}, done: "Contact erased"},
+	}},
 	"cloudflare": {title: "Cloudflare", base: "https://api.cloudflare.com/client/v4", scope: regexp.MustCompile(`^[0-9a-f]{32}$`), check: []string{"/zones/{scope}/dns_records?per_page=1"}, ops: map[string]restOp{
 		"cloudflare.dns_record.delete": {read: "/zones/{scope}/dns_records?type={type}&name.exact={name}&per_page=5", one: true, method: "DELETE", path: "/zones/{scope}/dns_records/{id}", confirm: "result.id", done: "DNS record deleted",
 			facts: []fact{{"Name", "name"}, {"Type", "type"}, {"Points to", "content"}, {"Priority", "priority"}, {"Proxied", "proxied"}, {"TTL", "ttl"}, {"Record ID", "id"}}},
@@ -113,15 +120,18 @@ const (
 )
 
 var (
-	googleProject = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
-	googleVM      = []fact{{"Name", "name"}, {"VM ID", "id"}, {"Status", "status"}, {"Size", "machineType"}, {"Delete protection", "deletionProtection"}, {"Created", "creationTimestamp"}}
-	azureVM       = []fact{{"Name", "name"}, {"VM ID", "properties.vmId"}, {"Location", "location"}, {"Size", "properties.hardwareProfile.vmSize"}, {"Created", "properties.timeCreated"}}
-	gitlabProject = []fact{{"Project", "path_with_namespace"}, {"Visibility", "visibility"}, {"Archived", "archived"}, {"Set to be deleted on", "marked_for_deletion_on"}, {"Created", "created_at"}}
-	netlifySite   = []fact{{"Name", "name"}, {"Address", "ssl_url"}, {"Own domain", "custom_domain"}, {"State", "state"}, {"Created", "created_at"}}
-	herokuApp     = []fact{{"Name", "name"}, {"App ID", "id"}, {"Team", "team.name"}, {"Region", "region.name"}, {"Address", "web_url"}, {"Maintenance mode", "maintenance"}, {"Created", "created_at"}}
-	droplet       = []fact{{"Name", "droplet.name"}, {"Status", "droplet.status"}, {"Region", "droplet.region.slug"}, {"Size", "droplet.size_slug"}, {"Created", "droplet.created_at"}}
-	vercelProject = []fact{{"Name", "name"}, {"Owner ID", "accountId"}, {"Framework", "framework"}, {"Paused", "paused"}}
-	renderService = []fact{{"Name", "name"}, {"Kind", "type"}, {"Suspended", "suspended"}, {"Workspace ID", "ownerId"}, {"Source", "repo"}, {"Created", "createdAt"}}
+	googleProject  = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+	googleVM       = []fact{{"Name", "name"}, {"VM ID", "id"}, {"Status", "status"}, {"Size", "machineType"}, {"Delete protection", "deletionProtection"}, {"Created", "creationTimestamp"}}
+	azureVM        = []fact{{"Name", "name"}, {"VM ID", "properties.vmId"}, {"Location", "location"}, {"Size", "properties.hardwareProfile.vmSize"}, {"Created", "properties.timeCreated"}}
+	gitlabProject  = []fact{{"Project", "path_with_namespace"}, {"Visibility", "visibility"}, {"Archived", "archived"}, {"Set to be deleted on", "marked_for_deletion_on"}, {"Created", "created_at"}}
+	netlifySite    = []fact{{"Name", "name"}, {"Address", "ssl_url"}, {"Own domain", "custom_domain"}, {"State", "state"}, {"Created", "created_at"}}
+	herokuApp      = []fact{{"Name", "name"}, {"App ID", "id"}, {"Team", "team.name"}, {"Region", "region.name"}, {"Address", "web_url"}, {"Maintenance mode", "maintenance"}, {"Created", "created_at"}}
+	hubspotContact = []fact{{"Record ID", "id"}, {"Email", "properties.email"}, {"First name", "properties.firstname"}, {"Last name", "properties.lastname"}, {"Company", "properties.company"}, {"Created", "createdAt"}}
+	hubspotCompany = []fact{{"Record ID", "id"}, {"Name", "properties.name"}, {"Domain", "properties.domain"}, {"Created", "createdAt"}}
+	hubspotDeal    = []fact{{"Record ID", "id"}, {"Name", "properties.dealname"}, {"Amount", "properties.amount"}, {"Stage", "properties.dealstage"}, {"Created", "createdAt"}}
+	droplet        = []fact{{"Name", "droplet.name"}, {"Status", "droplet.status"}, {"Region", "droplet.region.slug"}, {"Size", "droplet.size_slug"}, {"Created", "droplet.created_at"}}
+	vercelProject  = []fact{{"Name", "name"}, {"Owner ID", "accountId"}, {"Framework", "framework"}, {"Paused", "paused"}}
+	renderService  = []fact{{"Name", "name"}, {"Kind", "type"}, {"Suspended", "suspended"}, {"Workspace ID", "ownerId"}, {"Source", "repo"}, {"Created", "createdAt"}}
 )
 
 type REST struct {
@@ -253,7 +263,18 @@ func (r *REST) Execute(ctx context.Context, op string, p map[string]string) (str
 	if o.confirm != "" {
 		out = &v
 	}
-	if _, err := r.call(ctx, o.method, r.fill(path, p), o.body, out); err != nil {
+	body := o.body
+	if m, ok := body.(map[string]string); ok {
+		filled := map[string]string{}
+		for k, v := range m {
+			if strings.HasPrefix(v, "{") {
+				v = p[strings.Trim(v, "{}")]
+			}
+			filled[k] = v
+		}
+		body = filled
+	}
+	if _, err := r.call(ctx, o.method, r.fill(path, p), body, out); err != nil {
 		return "", err
 	}
 	if o.confirm != "" {

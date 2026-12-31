@@ -20,6 +20,7 @@ var (
 		`|\b(vercel|vc)\b.*\bprojects?\s+(remove|rm)\b|\brailway\s+(service\s+(\S+\s+)?|project\s+)?(delete|remove|rm)(\s|$)` +
 		`|\bsupabase\b.*\bprojects\s+delete\b|\brender\b.*\bservices\s+(delete|suspend)\b` +
 		`|\bgcloud\b.*\b(instances\s+(delete|stop)|databases\s+delete|projects\s+delete)\b|\bfirebase\b.*\b(hosting:disable|firestore:delete|firestore:databases:delete)\b` +
+		`|\b(sf|sfdx)\b.*\b(delete\s+record|data:record:delete|assign\s+permset(license)?|org:assign:permset)\b|\bslack\s+api\s+conversations\.(archive|inviteShared)\b` +
 		`|\bglab\b.*\brepo\s+(delete|archive)\b|\bhelm\s+(uninstall|delete)\b|\bnetlify\b.*\bsites:delete\b|\bheroku\b.*\b(apps:(destroy|delete)|maintenance:on|addons:destroy)\b` +
 		`|\bkubectl\b.*\sdelete\s.*\b(ns|namespaces?|deploy|deployments?)\b|\bkubectl\b.*\sscale\s.*--replicas[=\s]+0\b` +
 		`|\b(mongosh?)\b.*\b(drop|dropDatabase|deleteMany)\(` +
@@ -28,8 +29,8 @@ var (
 	githubAPI   = regexp.MustCompile(`(?i)\bgh\b.*\bapi\b.*\b(protection|collaborators)\b`)
 	githubWrite = regexp.MustCompile(`(?i)(\s-X\s*|--method[\s=]+)["']?(PUT|POST|PATCH|DELETE)|\s(-f|-F|--field|--raw-field|--input)\b`)
 	// Direct calls to the APIs of the connected providers.
-	providerAPI   = regexp.MustCompile(`(?i)\b(curl|wget|https?|xh)\b.*\b(api\.(github|digitalocean|vercel|supabase|render|cloudflare|stripe|netlify|heroku)\.com|gitlab\.com/api|app\.terraform\.io/api|management\.azure\.com|[a-z]+\.googleapis\.com)/`)
-	providerWrite = regexp.MustCompile(`(?i)(\s-X\s*|--(request|method)[\s=]+|\bhttps?\s+|\bxh\s+)["']?DELETE\b|/(pause|suspend|stop|deallocate|disable|archive|actions/(apply|lock|safe-delete))\b|/v1/refunds\b.*\s(-d|--data\S*|-X\s*POST)\b`)
+	providerAPI   = regexp.MustCompile(`(?i)\b(curl|wget|https?|xh)\b.*\b(api\.(github|digitalocean|vercel|supabase|render|cloudflare|stripe|netlify|heroku|notion|hubapi)\.com|slack\.com/api|[a-z0-9.-]+\.my\.salesforce\.com|gitlab\.com/api|app\.terraform\.io/api|management\.azure\.com|[a-z]+\.googleapis\.com)/`)
+	providerWrite = regexp.MustCompile(`(?i)(\s-X\s*|--(request|method)[\s=]+|\bhttps?\s+|\bxh\s+)["']?DELETE\b|/(pause|suspend|stop|deallocate|disable|archive|actions/(apply|lock|safe-delete))\b|/conversations\.(archive|inviteShared)\b|/gdpr-delete\b|\bin_trash\b.*\btrue\b|\bIsActive\b.*\bfalse\b|/PermissionSetAssignment\b|/v1/refunds\b.*\s(-d|--data\S*|-X\s*POST)\b`)
 	// SQL is looked for in the whole command, because it may hold semicolons.
 	sqlDrop = regexp.MustCompile(`(?is)\b(psql|mysql|mariadb)\b[^&|]*\b(drop\s+(table|database|schema)|truncate)\b|\b(drop\s+(table|database|schema)|truncate)\b[^&|]*\|\s*(\S+\s+)?(psql|mysql|mariadb)\b`)
 	// Separate commands are judged separately, so "git push && tail -f log" passes.

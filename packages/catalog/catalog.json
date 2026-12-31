@@ -354,5 +354,85 @@
     "parameters": [
       {"name": "app", "label": "App name", "pattern": "^[a-z][a-z0-9-]{1,28}[a-z0-9]$", "example": "shop-test"}
     ]
+  },
+  "slack.channel.archive": {
+    "version": 1, "provider": "slackworkspace", "title": "Archive a Slack channel", "reversible": true,
+    "effect": "Nobody can post in the channel until someone unarchives it. Its messages stay readable.",
+    "parameters": [
+      {"name": "channel", "label": "Channel ID", "pattern": "^[CG][A-Z0-9]{8,20}$", "example": "C0123456789"}
+    ]
+  },
+  "slack.channel.invite_outsider": {
+    "version": 1, "provider": "slackworkspace", "title": "Invite someone outside the company to a Slack channel", "reversible": false,
+    "effect": "Emails an invitation. Once they join they can read and post in the channel, and what they have read cannot be taken back.",
+    "parameters": [
+      {"name": "channel", "label": "Channel ID", "pattern": "^[CG][A-Z0-9]{8,20}$", "example": "C0123456789"},
+      {"name": "email", "label": "Their email", "pattern": "^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\\.[A-Za-z0-9-]{1,63}){1,5}$", "example": "sam@partner.example"}
+    ]
+  },
+  "notion.page.trash": {
+    "version": 1, "provider": "notion", "title": "Move a Notion page to the trash", "reversible": true,
+    "effect": "Moves it to the trash with everything inside. Someone must restore it before Notion empties the trash.",
+    "parameters": [
+      {"name": "page_id", "label": "Page ID", "pattern": "^[0-9a-f]{32}$", "example": "be633bf1dfa0436db259571129a590e5"}
+    ]
+  },
+  "notion.database.trash": {
+    "version": 1, "provider": "notion", "title": "Move a Notion database to the trash", "reversible": true,
+    "effect": "Moves it to the trash with everything inside. Someone must restore it before Notion empties the trash.",
+    "parameters": [
+      {"name": "database_id", "label": "Database ID", "pattern": "^[0-9a-f]{32}$", "example": "be633bf1dfa0436db259571129a590e5"}
+    ]
+  },
+  "salesforce.record.delete": {
+    "version": 1, "provider": "salesforce", "title": "Delete a Salesforce record", "reversible": false,
+    "effect": "Deletes the record. Deleting an account also deletes contacts and opportunities that belong to it.",
+    "parameters": [
+      {"name": "object", "label": "Kind of record", "pattern": "^(Account|Contact|Lead|Opportunity|Case)$", "example": "Account"},
+      {"name": "record_id", "label": "Record ID", "pattern": "^[A-Za-z0-9]{15}([A-Za-z0-9]{3})?$", "example": "001D000000INjVe"}
+    ]
+  },
+  "salesforce.user.deactivate": {
+    "version": 1, "provider": "salesforce", "title": "Deactivate a Salesforce user", "reversible": true,
+    "effect": "The person can no longer sign in until an administrator activates them again. Their records stay.",
+    "parameters": [
+      {"name": "user_id", "label": "User ID", "pattern": "^005[A-Za-z0-9]{12}([A-Za-z0-9]{3})?$", "example": "0051D000000Abcd"}
+    ]
+  },
+  "salesforce.permission_set.grant": {
+    "version": 1, "provider": "salesforce", "title": "Grant a Salesforce permission set", "reversible": true,
+    "effect": "Gives this user every permission in the set until someone removes it.",
+    "parameters": [
+      {"name": "user_id", "label": "User ID", "pattern": "^005[A-Za-z0-9]{12}([A-Za-z0-9]{3})?$", "example": "0051D000000Abcd"},
+      {"name": "permission_set_id", "label": "Permission set ID", "pattern": "^0PS[A-Za-z0-9]{12}([A-Za-z0-9]{3})?$", "example": "0PS1D000000Abcd"}
+    ]
+  },
+  "hubspot.contact.delete": {
+    "version": 1, "provider": "hubspot", "title": "Delete a HubSpot contact", "reversible": true,
+    "effect": "Deletes it from everyone’s view. HubSpot can restore it for 90 days, though some linked history may not come back.",
+    "parameters": [
+      {"name": "contact_id", "label": "Contact ID", "pattern": "^[1-9][0-9]{0,18}$", "example": "512"}
+    ]
+  },
+  "hubspot.company.delete": {
+    "version": 1, "provider": "hubspot", "title": "Delete a HubSpot company", "reversible": true,
+    "effect": "Deletes it from everyone’s view. HubSpot can restore it for 90 days, though some linked history may not come back.",
+    "parameters": [
+      {"name": "company_id", "label": "Company ID", "pattern": "^[1-9][0-9]{0,18}$", "example": "512"}
+    ]
+  },
+  "hubspot.deal.delete": {
+    "version": 1, "provider": "hubspot", "title": "Delete a HubSpot deal", "reversible": true,
+    "effect": "Deletes it from everyone’s view. HubSpot can restore it for 90 days, though some linked history may not come back.",
+    "parameters": [
+      {"name": "deal_id", "label": "Deal ID", "pattern": "^[1-9][0-9]{0,18}$", "example": "512"}
+    ]
+  },
+  "hubspot.contact.erase": {
+    "version": 1, "provider": "hubspot", "title": "Permanently erase a HubSpot contact", "reversible": false,
+    "effect": "Permanently deletes the contact and all content linked to it, as privacy law requests need. It cannot be restored.",
+    "parameters": [
+      {"name": "contact_id", "label": "Contact ID", "pattern": "^[1-9][0-9]{0,18}$", "example": "512"}
+    ]
   }
 }

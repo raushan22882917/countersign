@@ -69,13 +69,14 @@ ssh -t root@SERVER /opt/countersign/connect.sh supabase NAME PROJECT_ID
 ssh -t root@SERVER /opt/countersign/connect.sh cloudflare NAME ZONE_ID
 ssh root@SERVER /opt/countersign/connect.sh googlecloud|firebase PROJECT < KEYFILE.json
 ssh -t root@SERVER /opt/countersign/connect.sh azure SUBSCRIPTION TENANT APP
-ssh -t root@SERVER /opt/countersign/connect.sh stripe|postgres|mysql|mongodb|heroku|terraform NAME
+ssh -t root@SERVER /opt/countersign/connect.sh stripe|postgres|mysql|mongodb|heroku|terraform|slackworkspace|notion|hubspot NAME
+ssh -t root@SERVER /opt/countersign/connect.sh salesforce NAME ACME.my.salesforce.com
 ssh -t root@SERVER /opt/countersign/connect.sh gitlab NAME PROJECT_ID
 ssh -t root@SERVER /opt/countersign/connect.sh netlify NAME SITE_ID
 ssh root@SERVER /opt/countersign/connect.sh kubernetes NAME < KEY.json   # {"server","ca","token"}, see the guide
 ```
 
-These follow each provider's API documentation and were tested against stand-ins, not real accounts. PostgreSQL, MySQL and MongoDB were tested on local PostgreSQL, MariaDB and MongoDB servers (`TEST_PG_URL`, `TEST_MYSQL_URL` and `TEST_MONGO_URL` name throwaway databases for `go test ./services/executor`). Guides are on the dashboard's Connect page. Supabase, Cloudflare and Railway connections reach one project, domain or environment. A GitLab or Netlify connection is limited to one project or site by the executor, although a Netlify key itself reaches the whole account. A DigitalOcean, Render, Heroku or Terraform key reaches everything its team or account can, and a Kubernetes key reaches every namespace. `executor rules PROVIDER` prints the approval rules it starts with; rules already in `executor.json` are kept.
+These follow each provider's API documentation and were tested against stand-ins, not real accounts. PostgreSQL, MySQL and MongoDB were tested on local PostgreSQL, MariaDB and MongoDB servers (`TEST_PG_URL`, `TEST_MYSQL_URL` and `TEST_MONGO_URL` name throwaway databases for `go test ./services/executor`). Guides are on the dashboard's Connect page. Supabase, Cloudflare and Railway connections reach one project, domain or environment. A GitLab or Netlify connection is limited to one project or site by the executor, although a Netlify key itself reaches the whole account. A DigitalOcean, Render, Heroku or Terraform key reaches everything its team or account can, and a Kubernetes key reaches every namespace. A Notion key reaches only the pages shared with it. Slack, HubSpot and Salesforce keys reach the whole workspace, account or organisation, within the scopes and the user you give them. `executor rules PROVIDER` prints the approval rules it starts with; rules already in `executor.json` are kept.
 
 `connect.sh list` shows what is connected and `connect.sh remove NAME` disconnects it.
 

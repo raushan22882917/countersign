@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { Fragment, useState, type ReactNode } from "react";
 import { catalog } from "@countersign/web/catalog";
+import { business } from "./business";
 import { hosts } from "./hosts";
 import { more } from "./more";
 import type { Status } from "./parts";
@@ -80,7 +81,7 @@ export const providers: Provider[] = [
     find: <>Use the record’s full name, such as <code>old.example.com</code>, and its type. If two records share both, the request is refused, because it would not be clear which one you mean.</>,
     test: "Add a TXT record called countersign-test, ask to delete it, and approve it.",
     problems: [["Cloudflare answered 400", "The key is wrong or incomplete. Create a new one and run the command again."], ["Cloudflare answered 403", "The key does not cover this domain, or cannot change DNS."], ["More than one item matches", "Several records share this name and type. Delete the right one in Cloudflare."]] },
-  ...more, ...hosts,
+  ...more, ...hosts, ...business,
 ];
 
 const database = (p: Provider) => ["postgres", "mysql", "mongodb"].includes(p.id);
@@ -108,8 +109,8 @@ export function ProviderGuide({ p, s }: { p: Provider; s: Status }) {
         {p.scope && <><p>{p.scope.where}</p><Field {...p.scope} value={scope} set={setScope} /></>}</Step>
       <Step title={`Create a ${what} in ${p.name}`}>
         {p.page && <p>Open <a href={p.page[1]} target="_blank" rel="noreferrer">{p.page[0]}</a>, {p.open}. Fill it in like this:</p>}
-        {p.fill && <dl>{p.fill.map(([k, v]) => <div className="pair" key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
         {p.intro && <p>{p.intro[0]}{p.intro[1] ? <a href={p.intro[2]} target="_blank" rel="noreferrer">{p.intro[1]}</a> : p.intro[3] && <code>{p.intro[3]}</code>}{p.intro[1] && p.intro[3]}.</p>}
+        {p.fill && <dl>{p.fill.map(([k, v]) => <div className="pair" key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
         {p.make?.(shown, ssh).map(([text, command]) => <Fragment key={text}><p>{text}</p><Command ready={okScope}>{command}</Command></Fragment>)}
         {p.after && <p>{p.after}</p>}</Step>
       <Step title={`Give the ${what} to your server`}>
@@ -134,4 +135,4 @@ export function ProviderGuide({ p, s }: { p: Provider; s: Status }) {
 }
 
 // These report a wrong key in another way, which their own list explains.
-const noCode = ["railway", "vercel", "googlecloud", "firebase", "azure", "postgres", "mysql", "mongodb"];
+const noCode = ["railway", "vercel", "googlecloud", "firebase", "azure", "postgres", "mysql", "mongodb", "slackworkspace", "salesforce"];
