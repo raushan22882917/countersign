@@ -1,0 +1,6 @@
+{
+  "name": "@countersign/web", "version": "0.1.0", "private": true, "type": "module",
+  "exports": {"./core": "./core.ts", "./passkey": "./passkey.ts", "./catalog": "./catalog.ts"},
+  "scripts": {"typecheck": "tsc --noEmit", "test": "tsx core.test.ts"},
+  "devDependencies": {"typescript": "^5.9.0", "tsx": "^4.20.0", "@types/node": "^20.0.0"}
+}

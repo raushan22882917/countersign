@@ -1,0 +1,257 @@
+{
+  "demo.database.delete": {
+    "version": 1, "provider": "sandbox", "title": "Delete a sandbox database", "reversible": false,
+    "effect": "Permanently deletes this practice database. No real system is touched.",
+    "parameters": [
+      {"name": "database", "label": "Database", "pattern": "^[a-z][a-z0-9-]{1,62}$", "example": "orders-test"}
+    ]
+  },
+  "demo.service.deploy": {
+    "version": 1, "provider": "sandbox", "title": "Deploy to a sandbox service", "reversible": true,
+    "effect": "Changes the version of a practice service. No real system is touched.",
+    "parameters": [
+      {"name": "service", "label": "Service", "pattern": "^[a-z][a-z0-9-]{1,62}$", "example": "checkout"},
+      {"name": "version", "label": "New version", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "example": "2.4.0"}
+    ]
+  },
+  "github.branch_protection.remove": {
+    "version": 1, "provider": "github", "title": "Remove branch protection", "reversible": false,
+    "effect": "Anyone with write access will be able to push to this branch without review.",
+    "parameters": [
+      {"name": "owner", "label": "Owner", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$", "example": "acme"},
+      {"name": "repo", "label": "Repository", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$", "example": "payments"},
+      {"name": "branch", "label": "Branch", "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$", "example": "main"}
+    ]
+  },
+  "github.repository.add_admin": {
+    "version": 1, "provider": "github", "title": "Give someone admin access to a repository", "reversible": true,
+    "effect": "This person will be able to change settings, secrets and access for the repository.",
+    "parameters": [
+      {"name": "owner", "label": "Owner", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$", "example": "acme"},
+      {"name": "repo", "label": "Repository", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$", "example": "payments"},
+      {"name": "username", "label": "GitHub username", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$", "example": "octocat"}
+    ]
+  },
+  "aws.rds.delete_db_instance": {
+    "version": 1, "provider": "aws", "title": "Delete an AWS database", "reversible": false,
+    "effect": "Deletes the database after taking a final snapshot. Applications using it will stop working.",
+    "parameters": [
+      {"name": "region", "label": "Region", "pattern": "^[a-z]{2}(-[a-z]+)+-[0-9]$", "example": "ap-south-1"},
+      {"name": "db_instance_identifier", "label": "Database", "pattern": "^[a-z][a-z0-9-]{0,62}$", "example": "orders-prod"},
+      {"name": "final_snapshot_identifier", "label": "Final snapshot name", "pattern": "^[A-Za-z][A-Za-z0-9-]{0,254}$", "example": "orders-prod-final"}
+    ]
+  },
+  "aws.s3.delete_bucket": {
+    "version": 1, "provider": "aws", "title": "Delete an empty AWS storage bucket", "reversible": false,
+    "effect": "Deletes the bucket and releases its name. AWS refuses if the bucket still holds files.",
+    "parameters": [
+      {"name": "region", "label": "Region", "pattern": "^[a-z]{2}(-[a-z]+)+-[0-9]$", "example": "ap-south-1"},
+      {"name": "bucket", "label": "Bucket", "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", "example": "acme-old-exports"}
+    ]
+  },
+  "aws.iam.attach_role_policy": {
+    "version": 1, "provider": "aws", "title": "Give an AWS role more permissions", "reversible": true,
+    "effect": "Everything that uses this role gains the permissions in this policy.",
+    "parameters": [
+      {"name": "role_name", "label": "Role", "pattern": "^[A-Za-z0-9+=,.@_-]{1,64}$", "example": "deploy-bot"},
+      {"name": "policy_arn", "label": "Policy", "pattern": "^arn:aws:iam::([0-9]{12}|aws):policy/[A-Za-z0-9+=,.@_/-]{1,400}$", "example": "arn:aws:iam::aws:policy/ReadOnlyAccess"}
+    ]
+  },
+  "digitalocean.droplet.shutdown": {
+    "version": 1, "provider": "digitalocean", "title": "Shut down a Droplet", "reversible": true,
+    "effect": "Everything on this server stops until someone turns it on again. DigitalOcean still charges for it.",
+    "parameters": [
+      {"name": "droplet_id", "label": "Droplet ID", "pattern": "^[1-9][0-9]{0,14}$", "example": "386734086"}
+    ]
+  },
+  "digitalocean.droplet.delete": {
+    "version": 1, "provider": "digitalocean", "title": "Delete a Droplet", "reversible": false,
+    "effect": "Permanently deletes this server and its disk. Volumes, snapshots and automatic backups are not deleted with it.",
+    "parameters": [
+      {"name": "droplet_id", "label": "Droplet ID", "pattern": "^[1-9][0-9]{0,14}$", "example": "386734086"}
+    ]
+  },
+  "digitalocean.database.delete": {
+    "version": 1, "provider": "digitalocean", "title": "Delete a DigitalOcean database cluster", "reversible": false,
+    "effect": "Permanently deletes the cluster, its data and its automatic backups.",
+    "parameters": [
+      {"name": "database_id", "label": "Database cluster ID", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", "example": "9cc10173-e9ea-4176-9dbc-a4cee4c4ff30"}
+    ]
+  },
+  "vercel.project.pause": {
+    "version": 1, "provider": "vercel", "title": "Pause a Vercel project", "reversible": true,
+    "effect": "The live site stops working until someone resumes the project.",
+    "parameters": [
+      {"name": "project_id", "label": "Project ID", "pattern": "^prj_[A-Za-z0-9]{8,64}$", "example": "prj_XLKmu1DyR1eY7zq8UgeRKbA7yVLA"}
+    ]
+  },
+  "vercel.project.delete": {
+    "version": 1, "provider": "vercel", "title": "Delete a Vercel project", "reversible": false,
+    "effect": "Permanently deletes the project with its deployments, settings and environment variables.",
+    "parameters": [
+      {"name": "project_id", "label": "Project ID", "pattern": "^prj_[A-Za-z0-9]{8,64}$", "example": "prj_XLKmu1DyR1eY7zq8UgeRKbA7yVLA"}
+    ]
+  },
+  "railway.service.delete": {
+    "version": 1, "provider": "railway", "title": "Delete a Railway service", "reversible": false,
+    "effect": "Deletes the service from the connected environment. If it runs in no other environment, the service itself is deleted.",
+    "parameters": [
+      {"name": "service_id", "label": "Service ID", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", "example": "5e2a1c9d-3b7f-4d61-8a0e-2f9b6c4d7e10"}
+    ]
+  },
+  "supabase.project.delete": {
+    "version": 1, "provider": "supabase", "title": "Delete a Supabase project", "reversible": false,
+    "effect": "Permanently deletes the project with its database, files, users and backups. Supabase cannot bring it back.",
+    "parameters": [
+      {"name": "ref", "label": "Project ID", "pattern": "^[a-z]{20}$", "example": "abcdefghijklmnopqrst"}
+    ]
+  },
+  "render.service.suspend": {
+    "version": 1, "provider": "render", "title": "Suspend a Render service", "reversible": true,
+    "effect": "The service stops until someone resumes it.",
+    "parameters": [
+      {"name": "service_id", "label": "Service ID", "pattern": "^(srv|crn)-[a-z0-9]{10,40}$", "example": "srv-cukouhrtq21c73e9scng"}
+    ]
+  },
+  "render.service.delete": {
+    "version": 1, "provider": "render", "title": "Delete a Render service", "reversible": false,
+    "effect": "Permanently deletes this service and its settings.",
+    "parameters": [
+      {"name": "service_id", "label": "Service ID", "pattern": "^(srv|crn)-[a-z0-9]{10,40}$", "example": "srv-cukouhrtq21c73e9scng"}
+    ]
+  },
+  "render.postgres.delete": {
+    "version": 1, "provider": "render", "title": "Delete a Render Postgres database", "reversible": false,
+    "effect": "Permanently deletes the database. All its data is lost.",
+    "parameters": [
+      {"name": "postgres_id", "label": "Database ID", "pattern": "^dpg-[a-z0-9-]{10,40}$", "example": "dpg-cukouhrtq21c73e9scng-a"}
+    ]
+  },
+  "cloudflare.dns_record.delete": {
+    "version": 1, "provider": "cloudflare", "title": "Delete a Cloudflare DNS record", "reversible": true,
+    "effect": "Whatever uses this name may stop working. Someone can add the record again by hand from the details shown here.",
+    "parameters": [
+      {"name": "name", "label": "Full name", "pattern": "^(\\*\\.)?[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)+$", "example": "old.example.com"},
+      {"name": "type", "label": "Type", "pattern": "^(A|AAAA|CNAME|MX|TXT|SRV|CAA|NS)$", "example": "CNAME"}
+    ]
+  },
+  "googlecloud.vm.stop": {
+    "version": 1, "provider": "googlecloud", "title": "Stop a Compute Engine VM", "reversible": true,
+    "effect": "Everything on this VM stops until someone starts it again. Google still charges for its disks and reserved addresses.",
+    "parameters": [
+      {"name": "zone", "label": "Zone", "pattern": "^[a-z]+-[a-z]+[0-9]{1,2}-[a-z]$", "example": "asia-south1-a"},
+      {"name": "instance", "label": "VM name", "pattern": "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$", "example": "web-test"}
+    ]
+  },
+  "googlecloud.vm.delete": {
+    "version": 1, "provider": "googlecloud", "title": "Delete a Compute Engine VM", "reversible": false,
+    "effect": "Permanently deletes this VM, with every disk that is set to be deleted with it. The boot disk usually is.",
+    "parameters": [
+      {"name": "zone", "label": "Zone", "pattern": "^[a-z]+-[a-z]+[0-9]{1,2}-[a-z]$", "example": "asia-south1-a"},
+      {"name": "instance", "label": "VM name", "pattern": "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$", "example": "web-test"}
+    ]
+  },
+  "googlecloud.sql.delete": {
+    "version": 1, "provider": "googlecloud", "title": "Delete a Cloud SQL instance", "reversible": false,
+    "effect": "Permanently deletes the instance and every database in it. Its backups go too, unless the instance is set to keep them.",
+    "parameters": [
+      {"name": "instance", "label": "Instance name", "pattern": "^[a-z]([a-z0-9-]{0,96}[a-z0-9])?$", "example": "orders-test"}
+    ]
+  },
+  "firebase.hosting.disable": {
+    "version": 1, "provider": "firebase", "title": "Turn off a Firebase Hosting site", "reversible": true,
+    "effect": "The site stops loading for everyone until someone deploys it again.",
+    "parameters": [
+      {"name": "site", "label": "Site ID", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", "example": "shop-test"}
+    ]
+  },
+  "firebase.firestore.delete": {
+    "version": 1, "provider": "firebase", "title": "Delete a Firestore database", "reversible": false,
+    "effect": "Permanently deletes the database with all its documents.",
+    "parameters": [
+      {"name": "database", "label": "Database ID", "pattern": "^(\\(default\\)|[a-z][a-z0-9-]{2,61}[a-z0-9])$", "example": "(default)"}
+    ]
+  },
+  "azure.vm.deallocate": {
+    "version": 1, "provider": "azure", "title": "Stop an Azure VM", "reversible": true,
+    "effect": "Everything on this VM stops until someone starts it again. It may come back with a different public address. Azure still charges for its disks.",
+    "parameters": [
+      {"name": "resource_group", "label": "Resource group", "pattern": "^[A-Za-z0-9_()-]([A-Za-z0-9_.()-]{0,88}[A-Za-z0-9_()-])?$", "example": "shop-test"},
+      {"name": "vm", "label": "VM name", "pattern": "^[A-Za-z0-9]([A-Za-z0-9_.-]{0,62}[A-Za-z0-9_])?$", "example": "web-test"}
+    ]
+  },
+  "azure.vm.delete": {
+    "version": 1, "provider": "azure", "title": "Delete an Azure VM", "reversible": false,
+    "effect": "Permanently deletes this VM, with any disk or network card that is set to be deleted with it.",
+    "parameters": [
+      {"name": "resource_group", "label": "Resource group", "pattern": "^[A-Za-z0-9_()-]([A-Za-z0-9_.()-]{0,88}[A-Za-z0-9_()-])?$", "example": "shop-test"},
+      {"name": "vm", "label": "VM name", "pattern": "^[A-Za-z0-9]([A-Za-z0-9_.-]{0,62}[A-Za-z0-9_])?$", "example": "web-test"}
+    ]
+  },
+  "azure.resource_group.delete": {
+    "version": 1, "provider": "azure", "title": "Delete an Azure resource group", "reversible": false,
+    "effect": "Permanently deletes the group and everything in it.",
+    "parameters": [
+      {"name": "resource_group", "label": "Resource group", "pattern": "^[A-Za-z0-9_()-]([A-Za-z0-9_.()-]{0,88}[A-Za-z0-9_()-])?$", "example": "shop-test"}
+    ]
+  },
+  "stripe.payment.refund": {
+    "version": 1, "provider": "stripe", "title": "Refund a Stripe payment", "reversible": false,
+    "effect": "Sends this amount back to the customer. A refund cannot be taken back.",
+    "parameters": [
+      {"name": "payment", "label": "Payment ID", "pattern": "^pi_[A-Za-z0-9]{10,64}$", "example": "pi_3MtwBwLkdIwHu7ix28a3tqPa"},
+      {"name": "amount", "label": "Amount in the payment’s currency", "pattern": "^(0|[1-9][0-9]{0,8})(\\.[0-9]{1,3})?$", "example": "12.50"}
+    ]
+  },
+  "stripe.subscription.cancel_later": {
+    "version": 1, "provider": "stripe", "title": "End a Stripe subscription after this period", "reversible": true,
+    "effect": "The customer keeps access until the paid period ends, and is not charged again. Someone can undo this until then.",
+    "parameters": [
+      {"name": "subscription", "label": "Subscription ID", "pattern": "^sub_[A-Za-z0-9]{10,64}$", "example": "sub_1MowQVLkdIwHu7ixeRlqHVzs"}
+    ]
+  },
+  "stripe.subscription.cancel_now": {
+    "version": 1, "provider": "stripe", "title": "End a Stripe subscription now", "reversible": false,
+    "effect": "Ends the subscription at once, without a refund. It cannot be restarted. The customer would have to subscribe again.",
+    "parameters": [
+      {"name": "subscription", "label": "Subscription ID", "pattern": "^sub_[A-Za-z0-9]{10,64}$", "example": "sub_1MowQVLkdIwHu7ixeRlqHVzs"}
+    ]
+  },
+  "stripe.customer.delete": {
+    "version": 1, "provider": "stripe", "title": "Delete a Stripe customer", "reversible": false,
+    "effect": "Permanently deletes the customer and ends their subscriptions at once.",
+    "parameters": [
+      {"name": "customer", "label": "Customer ID", "pattern": "^cus_[A-Za-z0-9]{8,64}$", "example": "cus_NffrFeUfNV2Hib"}
+    ]
+  },
+  "postgres.table.truncate": {
+    "version": 1, "provider": "postgres", "title": "Empty a PostgreSQL table", "reversible": false,
+    "effect": "Permanently deletes every row in this table. The table itself stays.",
+    "parameters": [
+      {"name": "schema", "label": "Schema", "pattern": "^[A-Za-z_][A-Za-z0-9_$]{0,62}$", "example": "public"},
+      {"name": "table", "label": "Table", "pattern": "^[A-Za-z_][A-Za-z0-9_$]{0,62}$", "example": "orders_old"}
+    ]
+  },
+  "postgres.table.drop": {
+    "version": 1, "provider": "postgres", "title": "Delete a PostgreSQL table", "reversible": false,
+    "effect": "Permanently deletes this table and every row in it. It is refused if another table or view depends on it.",
+    "parameters": [
+      {"name": "schema", "label": "Schema", "pattern": "^[A-Za-z_][A-Za-z0-9_$]{0,62}$", "example": "public"},
+      {"name": "table", "label": "Table", "pattern": "^[A-Za-z_][A-Za-z0-9_$]{0,62}$", "example": "orders_old"}
+    ]
+  },
+  "mysql.table.truncate": {
+    "version": 1, "provider": "mysql", "title": "Empty a MySQL table", "reversible": false,
+    "effect": "Permanently deletes every row in this table. The table itself stays.",
+    "parameters": [
+      {"name": "table", "label": "Table", "pattern": "^[A-Za-z_][A-Za-z0-9_$]{0,62}$", "example": "orders_old"}
+    ]
+  },
+  "mysql.table.drop": {
+    "version": 1, "provider": "mysql", "title": "Delete a MySQL table", "reversible": false,
+    "effect": "Permanently deletes this table and every row in it.",
+    "parameters": [
+      {"name": "table", "label": "Table", "pattern": "^[A-Za-z_][A-Za-z0-9_$]{0,62}$", "example": "orders_old"}
+    ]
+  }
+}

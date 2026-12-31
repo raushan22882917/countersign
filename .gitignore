@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+dist/
+bin/
+data/
+.env
+*.key
+trust.json
+.DS_Store
+*.tsbuildinfo

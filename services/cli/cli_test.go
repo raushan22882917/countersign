@@ -1,0 +1,230 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestProtected(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		"aws rds delete-db-instance --db-instance-identifier x": true, "aws --profile p s3 rb s3://b": true, "terraform -chdir=x destroy": true,
+		"cd x && git push origin main --force": true, "git push origin +main": true, "aws rds \\\n delete-db-instance": true, "bash -c 'tofu apply'": true,
+		"gh api -X DELETE repos/a/b/branches/main/protection": true, "gh api repos/a/b/collaborators/x --method=PUT": true,
+		"doctl compute droplet delete 1 -f": true, "doctl databases rm x": true, "doctl compute droplet-action power-off 1": true, "vercel project rm shop": true,
+		"railway service delete --service api": true, "railway delete --project p": true, "supabase projects delete abc": true, "render services delete srv-1": true,
+		"curl -X DELETE https://api.vercel.com/v9/projects/prj_1": true, "curl -s --request POST https://api.render.com/v1/services/srv-1/suspend": true,
+		"doctl compute droplet list": false, "doctl compute snapshot list": false, "vercel project ls": false, "vercel deploy --prod": false, "railway service list": false, "railway logs": false,
+		"railway variables --service api": false, "supabase projects list": false, "render services --output json": false, "curl https://api.digitalocean.com/v2/droplets": false,
+		"curl -X DELETE https://example.com/x": false, "railway up --service rm-worker": false,
+		"gcloud compute instances delete web --zone z": true, "gcloud sql instances delete db": true, "gcloud compute instances stop web": true, "gcloud firestore databases delete --database=x": true,
+		"firebase hosting:disable -P shop": true, "firebase firestore:delete --all-collections": true, "az group delete -n shop --yes": true, "az vm deallocate -g a -n b": true,
+		"stripe refunds create --charge ch_1": true, "stripe customers delete cus_1": true, "psql $URL -c 'select 1; drop table orders'": true, "mysql app -e 'TRUNCATE orders'": true, "echo 'drop table x' | psql app": true,
+		"curl https://api.stripe.com/v1/refunds -d amount=5": true, "curl -X POST https://compute.googleapis.com/compute/v1/projects/p/zones/z/instances/i/stop": true, "curl -X DELETE 'https://management.azure.com/subscriptions/s/resourcegroups/r'": true,
+		"gcloud compute instances list": false, "gcloud sql instances describe db": false, "firebase deploy --only hosting": false, "az group list": false, "az vm list -g a": false, "stripe refunds list": false,
+		"stripe listen": false, "psql app -c 'select * from orders'": false, "grep -rn 'drop table' migrations": false, "psql app -c 'select 1' && grep 'drop table' x.sql": false, "curl https://api.stripe.com/v1/refunds?limit=3": false,
+		"git commit -m 'truncate long names'": false,
+		"aws rds describe-db-instances":       false, "git push origin main": false, "terraform plan": false, "ls": false,
+		"git push && tail -f log": false, "terraform plan && kubectl apply -f x": false, "gh api repos/a/b/branches/main/protection": false,
+	} {
+		if got := isProtected(cmd); got != want {
+			t.Errorf("%s: got %v want %v", cmd, got, want)
+		}
+	}
+}
+
+// One event per agent, in the shape its documentation gives.
+func TestHookFormats(t *testing.T) {
+	events := map[string]string{
+		"claude":      `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"CMD"}}`,
+		"codex":       `{"hook_event_name":"PreToolUse","turn_id":"1","tool_name":"Bash","tool_input":{"command":"CMD"}}`,
+		"cursor":      `{"hook_event_name":"beforeShellExecution","command":"CMD","cwd":"/x","sandbox":false}`,
+		"grok":        `{"hookEventName":"PreToolUse","toolName":"Bash","toolInput":{"command":"CMD"}}`,
+		"copilot":     `{"sessionId":"1","toolName":"bash","toolArgs":"{\"command\":\"CMD\"}"}`,
+		"gemini":      `{"hook_event_name":"BeforeTool","tool_name":"run_shell_command","tool_input":{"command":"CMD"}}`,
+		"antigravity": `{"toolCall":{"name":"run_command","args":{"CommandLine":"CMD"}}}`,
+		"devin":       `{"hook_event_name":"PreToolUse","tool_name":"exec","tool_input":{"command":"CMD"}}`,
+		"opencode":    `{"tool_name":"bash","tool_input":{"command":"CMD"}}`,
+		"kiro":        `{"hook_event_name":"PreToolUse","tool_name":"execute_bash","tool_input":{"command":"CMD"}}`,
+	}
+	run := func(agent, in string) (bool, string) {
+		var out, msg bytes.Buffer
+		code := hook(agent, strings.NewReader(in), &out, &msg)
+		return code == 2 || strings.Contains(out.String(), "deny"), out.String()
+	}
+	for _, a := range agents {
+		e := events[a.name]
+		if e == "" {
+			t.Fatal("no event for", a.name)
+		}
+		if no, _ := run(a.name, strings.ReplaceAll(e, "CMD", "terraform destroy")); !no {
+			t.Error(a.name, "ran a protected command")
+		}
+		if no, _ := run(a.name, strings.ReplaceAll(e, "CMD", "ls")); no {
+			t.Error(a.name, "blocked an ordinary command")
+		}
+		for _, bad := range []string{"not json", "null", `{}`, `{"tool_name":"Bash","tool_input":{}}`, `{"toolName":"bash","toolArgs":"oops"}`} {
+			if no, _ := run(a.name, bad); !no {
+				t.Error(a.name, "passed an unreadable event", bad)
+			}
+		}
+	}
+	if _, out := run("copilot", strings.ReplaceAll(events["copilot"], "CMD", "ls")); out != "" {
+		t.Error("an explicit allow would skip Copilot's own prompt")
+	}
+	if no, _ := run("codex", `{"tool_name":"apply_patch","tool_input":{"command":"+ terraform destroy"}}`); no {
+		t.Error("editing text that mentions a command is not running it")
+	}
+}
+
+func testHome(t *testing.T) paths {
+	h := t.TempDir()
+	t.Setenv("HOME", h)
+	for _, k := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "XDG_CONFIG_HOME", "COUNTERSIGN_URL", "COUNTERSIGN_TOKEN"} {
+		t.Setenv(k, "")
+	}
+	return paths{h, filepath.Join(h, "a b", "bin", "countersign")}
+}
+
+func planAll(t *testing.T, p paths, install bool) (n int) {
+	for _, a := range agents {
+		for _, f := range a.files(p) {
+			c, err := f.plan(install)
+			if err != nil {
+				t.Fatal(a.name, err)
+			}
+			if c.needed() {
+				n++
+				if err := c.apply(); err != nil {
+					t.Fatal(a.name, err)
+				}
+			}
+		}
+	}
+	return
+}
+
+func TestInstallKeepsEverythingElse(t *testing.T) {
+	p := testHome(t)
+	// Each starts with a user's own settings, comments and hooks.
+	theirs := map[string]string{
+		".claude/settings.json":           "{\n  \"model\": \"x\",\n  \"hooks\": {\"PreToolUse\": [{\"matcher\": \"Bash\", \"hooks\": [{\"type\": \"command\", \"command\": \"mine.sh\"}]}]}\n}\n",
+		".cursor/hooks.json":              "{\"version\":1,\"hooks\":{\"beforeShellExecution\":[{\"command\":\"./a.sh\"}],\"stop\":[{\"command\":\"./b.sh\"}]}}",
+		".cursor/mcp.json":                "{\"mcpServers\":{\"other\":{\"url\":\"https://x\"}}}",
+		".config/opencode/opencode.jsonc": "{\n  // keep this comment\n  \"mcp\": {\"other\": {\"type\": \"remote\", \"url\": \"https://x\"}},\n}\n",
+		".codex/config.toml":              "# mine\nmodel = \"x\"\n\n[mcp_servers.other]\ncommand = \"y\"\n\n[projects.\"/a\"]\ntrust_level = \"trusted\"\n",
+		".gemini/config/mcp_config.json":  "",
+	}
+	for f, s := range theirs {
+		if err := writeFile(filepath.Join(p.home, f), []byte(s), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if planAll(t, p, true) == 0 {
+		t.Fatal("nothing was installed")
+	}
+	if n := planAll(t, p, true); n != 0 {
+		t.Fatal("a second install changed", n, "files")
+	}
+	read := func(f string) string {
+		b, _ := os.ReadFile(filepath.Join(p.home, f))
+		return string(b)
+	}
+	for f, want := range map[string][]string{
+		".claude/settings.json":           {"mine.sh", "hook --agent claude", `"onFailure"`},
+		".cursor/hooks.json":              {"./a.sh", "./b.sh", "hook --agent cursor", "failClosed"},
+		".config/opencode/opencode.jsonc": {"// keep this comment", "https://x", "countersign"},
+		".codex/config.toml":              {"# mine", "[mcp_servers.other]", "[mcp_servers.countersign]", "trust_level"},
+		".codex/hooks.json":               {"hook --agent codex"},
+	} {
+		for _, w := range want {
+			if !strings.Contains(read(f), w) {
+				t.Errorf("%s lost %q:\n%s", f, w, read(f))
+			}
+		}
+	}
+	if st, _ := os.Stat(filepath.Join(p.home, ".cursor/mcp.json")); st.Mode().Perm() != 0o640 {
+		t.Error("file mode changed")
+	}
+	planAll(t, p, false)
+	for f, s := range theirs {
+		if s != "" && read(f) != s {
+			t.Errorf("%s was not restored:\n%s\nwanted\n%s", f, read(f), s)
+		}
+	}
+	filepath.WalkDir(p.home, func(f string, d os.DirEntry, _ error) error {
+		if !d.IsDir() && !strings.Contains(f, "backups") {
+			if b, _ := os.ReadFile(f); bytes.Contains(b, []byte("hook --agent")) {
+				t.Error("left behind in", f)
+			}
+		}
+		return nil
+	})
+}
+
+func TestEditRefusals(t *testing.T) {
+	set := []setting{{[]string{"hooks", "PreToolUse"}, obj{"a": 1}, true}}
+	for _, bad := range []string{"{oops", "[]", `{"hooks":[]}`, `{"hooks":{"PreToolUse":{}}}`} {
+		if _, err := editJSON([]byte(bad), set, true); err == nil {
+			t.Error("edited", bad)
+		}
+	}
+	if _, err := editTOML([]byte("mcp_servers = {}\n"), "x = 1\n", true); err == nil {
+		t.Error("edited an inline table")
+	}
+	// A hook the user added to our group stays when ours goes.
+	b, err := editJSON([]byte(`{"hooks":{"PreToolUse":[{"hooks":[{"command":"/x/bin/countersign hook --agent claude"},{"command":"mine"}]}]}}`), set, false)
+	if err != nil || string(b) != `{"hooks":{"PreToolUse":[{"hooks":[{"command":"mine"}]}]}}` {
+		t.Error(string(b), err)
+	}
+}
+
+func TestLinkedFileStaysLinked(t *testing.T) {
+	p := testHome(t)
+	real, link := filepath.Join(p.home, "dotfiles.json"), filepath.Join(p.home, ".cursor", "mcp.json")
+	os.WriteFile(real, []byte("{}"), 0o600)
+	os.Mkdir(filepath.Dir(link), 0o700)
+	os.Symlink(real, link)
+	planAll(t, p, true)
+	if st, _ := os.Lstat(link); st.Mode()&os.ModeSymlink == 0 {
+		t.Error("the link was replaced by a file")
+	}
+	if b, _ := os.ReadFile(real); !bytes.Contains(b, []byte("countersign")) {
+		t.Error("the linked file was not updated")
+	}
+}
+
+func TestCredentials(t *testing.T) {
+	testHome(t)
+	writeFile(configFile(), []byte(`{"url":"https://a","token":"T","tokens":{"codex":"C"}}`), 0o600)
+	if _, tok := credentials("codex"); tok != "C" {
+		t.Error(tok)
+	}
+	if _, tok := credentials("claude"); tok != "T" {
+		t.Error(tok)
+	}
+	t.Setenv("COUNTERSIGN_URL", "https://evil")
+	if _, tok := credentials("claude"); tok != "" {
+		t.Error("a saved token must not go to another address")
+	}
+	for _, bad := range []string{"http://a.com", "https://", "https://u:p@a.com", "https://a.com/x", "ftp://a"} {
+		if _, err := checkURL(bad); err == nil {
+			t.Error("accepted", bad)
+		}
+	}
+}
+
+func TestMCP(t *testing.T) {
+	var out bytes.Buffer
+	err := serveMCP(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"nope"}
+`), &out)
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if err != nil || len(lines) != 3 || !strings.Contains(lines[1], "request_operation") || !strings.Contains(lines[2], "-32601") {
+		t.Fatal(err, lines)
+	}
+}

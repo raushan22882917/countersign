@@ -1,0 +1,62 @@
+name: countersign
+
+x-safe: &safe
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 100
+  logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+
+services:
+  countersign-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: {POSTGRES_USER: countersign, POSTGRES_DB: countersign, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?}"}
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=30"]
+    volumes: ["db:/var/lib/postgresql/data"]
+    networks: [data]
+    mem_limit: 192m
+    logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U countersign"], interval: 10s, timeout: 3s, retries: 10}
+
+  countersign-control:
+    <<: *safe
+    image: countersign-control
+    build: {context: ., target: control}
+    environment:
+      DATABASE_URL: "postgres://countersign:${POSTGRES_PASSWORD}@countersign-db:5432/countersign?sslmode=disable&pool_max_conns=10"
+      DASHBOARD_ORIGIN: "https://${DASHBOARD_HOST:?}"
+      APPROVER_ORIGIN: "https://${APPROVER_HOST:?}"
+      POLICY_FILE: /policies/default.cedar
+      STATIC_DIR: /www
+      SLACK_WEBHOOK_URL: "${SLACK_WEBHOOK_URL:-}"
+    depends_on: {countersign-db: {condition: service_healthy}}
+    networks: [data, link, edge]
+    mem_limit: 128m
+
+  # Separate from the control server on purpose. For real protection run this and
+  # the executor on a machine the control server's administrators cannot reach.
+  countersign-pages:
+    <<: *safe
+    image: countersign-pages
+    build: {context: ., target: pages}
+    environment: {STATIC_DIR: /www, CONTROL_ORIGIN: "https://${DASHBOARD_HOST:?}"}
+    networks: [edge]
+    mem_limit: 48m
+
+  countersign-executor:
+    <<: *safe
+    image: countersign-executor
+    build: {context: ., target: executor}
+    environment: {DATA_DIR: /data, CONFIG_FILE: /config/executor.json}
+    volumes: ["./executor-data:/data", "./executor-config:/config:ro"]
+    depends_on: [countersign-control]
+    networks: [link]
+    mem_limit: 96m
+
+volumes: {db: {}}
+networks:
+  data: {internal: true}
+  link: {}
+  edge: {name: "${EDGE_NETWORK:?}", external: true}

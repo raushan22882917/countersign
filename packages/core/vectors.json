@@ -1,0 +1,26 @@
+[
+ {
+  "Input": "{\"b\":1,\"a\":\"x\"}",
+  "Canonical": "{\"a\":\"x\",\"b\":1}",
+  "Digest": "cdab067e9f3beb32d1252cfd63e492592fecbf591b0d08cadb24bb17f3864246",
+  "Approve": "AIYglxwqs2syV4PX281cD_dCDd8e4Y4_NY-Wda5dJLU"
+ },
+ {
+  "Input": "{ \"z\":[3,{\"y\":null,\"x\":true}],\"é\":\"naïve \\u202e \\n \\u0001 \\u007f / <&>\",\"A\":-5 }",
+  "Canonical": "{\"A\":-5,\"z\":[3,{\"x\":true,\"y\":null}],\"é\":\"naïve ‮ \\n \\u0001  / <&>\"}",
+  "Digest": "98c32c2c8c5000c3f5139037fe912b748b7a012e97bafa1a740bbe33358af579",
+  "Approve": "FHzLbLIil6NbVmLbSQnCZk2TXBsh4qNTKggA1i-uYd4"
+ },
+ {
+  "Input": "{\"\\ud83d\\ude00\":\"emoji\",\"\\ufb33\":\"hebrew\",\"\\u20ac\":\"\\ud83d\\ude00\"}",
+  "Canonical": "{\"€\":\"😀\",\"😀\":\"emoji\",\"דּ\":\"hebrew\"}",
+  "Digest": "052a8a8175c4a63a932b163bf989e428efd3ab2e3bd36f05434a1265dc2a8083",
+  "Approve": "viF3HuFYKVPPltrVt9MV3B-bsjVO4qxlAUFrxvqobI0"
+ },
+ {
+  "Input": "{\"n\":9007199254740991,\"q\":\"\\\"\\\\\"}",
+  "Canonical": "{\"n\":9007199254740991,\"q\":\"\\\"\\\\\"}",
+  "Digest": "f563f927d198da6491a72bb450103e468bb6ee8db4b610f93e15e55459f18361",
+  "Approve": "Q-_vOwsvK1amsplYLYwWU7B1eERwlnL--hxkQGJN3B0"
+ }
+]
