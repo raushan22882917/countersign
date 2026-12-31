@@ -300,6 +300,9 @@ func TestHackerAgainstOwner(t *testing.T) {
 		"nobody": "GET /v1/push-key GET /v1/status",
 		"agent":  "GET /v1/catalog GET /v1/me GET /v1/push-key GET /v1/requests GET /v1/requests/{id} GET /v1/status",
 		"hacker": "GET /v1/catalog GET /v1/me GET /v1/push-key GET /v1/requests GET /v1/requests/{id} GET /v1/notices GET /v1/overview GET /v1/sessions GET /v1/status POST /v1/me/approval-link POST /v1/notices/seen",
+		// The approval app: an approver sees requests, an administrator may also look at what is tracked.
+		"approver's phone": "GET /v1/catalog GET /v1/me GET /v1/push-key GET /v1/requests GET /v1/requests/{id} GET /v1/status POST /v1/me/devices/remove",
+		"admin's phone":    "GET /v1/agents GET /v1/catalog GET /v1/evidence GET /v1/incidents GET /v1/me GET /v1/push-key GET /v1/requests GET /v1/requests/{id} GET /v1/status GET /v1/watch POST /v1/me/devices/remove",
 	}
 	// Real things that belong to someone else, so a refusal is about who asks.
 	owner.ok("POST", "/v1/incidents", map[string]string{"title": "Private", "detail": "x", "severity": "high"})
@@ -314,7 +317,14 @@ func TestHackerAgainstOwner(t *testing.T) {
 		"incidents": first("/v1/incidents", "incidents"), "links": first("/v1/keys", "links"), "subscriptions": first("/v1/subscriptions", "subscriptions"),
 		"lockdowns": first("/v1/lockdowns", "lockdowns"), "sessions": first("/v1/sessions", "sessions"), "permits": "prm_x"}
 	evidence := func() float64 { return owner.ok("GET", "/v1/evidence/verify", nil)["entries"].(float64) }
-	for name, c := range map[string]*client{"nobody": {t: t, origin: control}, "agent": hackerAgent, "hacker": hacker.web} {
+	ownerPhone := &client{t: t, origin: approve}
+	ownerPhone.enrol(owner.ok("POST", "/v1/me/approval-link", nil)["link"].(string), appr)
+	for _, path := range []string{"/v1/watch", "/v1/incidents", "/v1/evidence", "/v1/agents"} {
+		ownerPhone.ok("GET", path, nil)
+	}
+	s, got := ownerPhone.do("GET", "/v1/evidence?all=1", nil)
+	refused("downloading the full history on a phone", s, got)
+	for name, c := range map[string]*client{"nobody": {t: t, origin: control}, "agent": hackerAgent, "hacker": hacker.web, "approver's phone": priya.phone, "admin's phone": ownerPhone} {
 		for _, route := range routes {
 			method, path, _ := strings.Cut(route, " ")
 			if strings.HasSuffix(path, "/signout") || strings.HasSuffix(path, "/end-others") {

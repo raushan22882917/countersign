@@ -195,11 +195,15 @@ func (s *Server) reportRoutes(h func(string, func(http.ResponseWriter, *http.Req
 	})
 
 	h("GET /v1/evidence", func(w http.ResponseWriter, r *http.Request) error {
-		if _, err := s.admin(r); err != nil {
+		c, err := s.adminLook(r)
+		if err != nil {
 			return err
 		}
 		p := r.URL.Query()
 		if p.Get("all") != "" {
+			if c.adminPhone() {
+				return fail(403, "Download the full history from the dashboard.")
+			}
 			w.Header().Set("Content-Disposition", `attachment; filename="evidence-`+time.Now().UTC().Format("2006-01-02")+`.json"`)
 			return s.list(w, r, "evidence", `SELECT * FROM evidence_log ORDER BY seq`)
 		}

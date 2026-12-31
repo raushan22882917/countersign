@@ -1,9 +1,17 @@
 {
-  "name": "@countersign/approver", "version": "0.1.0", "private": true, "type": "module",
+  "name": "@countersign/approver",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
   "scripts": {
-    "build": "rm -rf out && mkdir out && cp src/index.html src/style.css src/manifest.webmanifest src/*.svg src/*.png out/ && esbuild src/main.ts src/sw.ts --bundle --minify --target=es2022 --outdir=out",
+    "build": "rm -rf out && mkdir out && cp src/index.html src/style.css src/manifest.webmanifest src/*.svg src/*.png ../dashboard/public/lock.webp ../dashboard/public/lock-closed.webp out/ && cp -R ../dashboard/public/logos out/logos && cp ../dashboard/node_modules/@fontsource-variable/bodoni-moda/files/bodoni-moda-latin-wght-normal.woff2 out/bodoni.woff2 && esbuild src/main.ts src/sw.ts --bundle --minify --target=es2022 --outdir=out",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {"@countersign/web": "workspace:*"},
-  "devDependencies": {"esbuild": "^0.25.0", "typescript": "^5.9.0"}
+  "dependencies": {
+    "@countersign/web": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0"
+  }
 }

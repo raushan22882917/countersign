@@ -134,7 +134,7 @@ const incidentView = `SELECT i.id, i.kind, i.title, i.detail, i.severity, i.stat
 
 func (s *Server) safetyRoutes(h func(string, func(http.ResponseWriter, *http.Request) error)) {
 	h("GET /v1/incidents", func(w http.ResponseWriter, r *http.Request) error {
-		if _, err := s.watcher(r); err != nil {
+		if _, err := s.looker(r); err != nil {
 			return err
 		}
 		states := []string{"open", "investigating"}

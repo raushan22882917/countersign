@@ -157,7 +157,7 @@ func tokenHash(s string) ([]byte, bool) {
 
 func (s *Server) guardRoutes(h func(string, func(http.ResponseWriter, *http.Request) error)) {
 	h("GET /v1/agents", func(w http.ResponseWriter, r *http.Request) error {
-		if _, err := s.admin(r); err != nil {
+		if _, err := s.adminLook(r); err != nil {
 			return err
 		}
 		days, err := s.setting(r.Context(), s.db, "agent_key_days")
@@ -174,7 +174,7 @@ func (s *Server) guardRoutes(h func(string, func(http.ResponseWriter, *http.Requ
 			"bots": `SELECT b.executor_id AS computer_id, e.name AS computer, COALESCE(e.last_seen_at>now()-interval '90 seconds', false) AS online, b.name, b.about, b.frozen_at
 				FROM gate_bots b JOIN executors e ON e.id=b.executor_id WHERE NOT b.gone AND e.removed_at IS NULL ORDER BY b.name`,
 			"accounts": `SELECT DISTINCT jsonb_object_keys(accounts) AS account FROM executors WHERE removed_at IS NULL ORDER BY 1`,
-			"people":   `SELECT id, name FROM principals WHERE kind='person' AND NOT disabled ORDER BY name`,
+			"people":   `SELECT p.id, p.name, p.is_admin, p.groups, (SELECT max(greatest(x.created_at, x.last_seen_at)) FROM sessions x WHERE x.principal_id=p.id) AS seen_at FROM principals p WHERE kind='person' AND NOT disabled ORDER BY name`,
 		})
 	})
 	h("GET /v1/agents/{id}/activity", func(w http.ResponseWriter, r *http.Request) error {

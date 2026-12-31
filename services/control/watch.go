@@ -23,6 +23,28 @@ func (c *Caller) watches() bool {
 	return c.Kind == "person" && c.Site == "dashboard" && (c.IsAdmin || slices.Contains(c.Groups, "security"))
 }
 
+// looker may read what is being tracked, and nothing more: whoever watches on the
+// dashboard, and an administrator on the approval app. That app holds a sign-in
+// of one hour in memory, so it never gets a route that changes anything.
+func (s *Server) looker(r *http.Request) (*Caller, error) {
+	c, err := s.caller(r)
+	if err == nil && !c.watches() && !c.adminPhone() {
+		return nil, fail(403, "Only an administrator or someone in the security group can do this.")
+	}
+	return c, err
+}
+
+// adminLook is looker without the security group.
+func (s *Server) adminLook(r *http.Request) (*Caller, error) {
+	c, err := s.looker(r)
+	if err == nil && !c.IsAdmin {
+		return nil, fail(403, "Only an administrator can do this.")
+	}
+	return c, err
+}
+
+func (c *Caller) adminPhone() bool { return c.Kind == "person" && c.IsAdmin && c.Site == "approver" }
+
 func (s *Server) watcher(r *http.Request) (*Caller, error) {
 	c, err := s.caller(r)
 	if err == nil && !c.watches() {
@@ -107,7 +129,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, out M, lists map
 
 func (s *Server) watchRoutes(h func(string, func(http.ResponseWriter, *http.Request) error)) {
 	h("GET /v1/watch", func(w http.ResponseWriter, r *http.Request) error {
-		if _, err := s.watcher(r); err != nil {
+		if _, err := s.looker(r); err != nil {
 			return err
 		}
 		ctx := r.Context()
@@ -131,6 +153,7 @@ func (s *Server) watchRoutes(h func(string, func(http.ResponseWriter, *http.Requ
 			return err
 		}
 		return s.answer(w, r, M{"counts": counts[0], "events": events, "names": names, "latest": core.KeysVersion}, map[string]string{
+			"stop":      `SELECT reason, started_at FROM stops WHERE lifted_at IS NULL`,
 			"incidents": incidentView + `WHERE i.state<>'resolved' ORDER BY array_position(ARRAY['high','medium','low'], i.severity), i.opened_at DESC LIMIT 6`,
 			"held": `SELECT p.id, p.name, p.kind, l.reason, l.started_at AS since, NULL::timestamptz AS until FROM lockdowns l JOIN principals p ON p.id=l.principal_id WHERE l.lifted_at IS NULL
 				UNION ALL SELECT id, name, kind, 'A request ran out of time', NULL, paused_until FROM principals WHERE paused_until>now()

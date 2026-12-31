@@ -20,7 +20,7 @@ export default function Phone() {
   const keys = account.approval_keys;
   return <>
     <div className="head"><h1>Phone app</h1></div>
-    <p>Say yes or no to requests from your phone, with your fingerprint or face. No app store needed.</p>
+    <p>Say yes or no to requests from your phone, with your fingerprint or face. Administrators can also follow requests, alerts, agents, computers and the full history there. No app store needed.</p>
     <div className="block"><h2>{keys.length ? "Add another phone" : "Set up your phone"}</h2>
       {!link ? <><p>Show a code, then scan it with your phone. Keep it private: whoever scans it could approve as you. It works once, for 24 hours.</p>
         <button className="main" disabled={busy} onClick={() => run(async () => setLink((await api<{ link: string }>("POST", "/v1/me/approval-link", {})).link))}>Show code</button>{note}</>
